@@ -348,6 +348,15 @@ def run_analysis():
             cur.execute(
                 "UPDATE analysis SET 最后运行时间=NOW() WHERE 任务键=%s", (task_key,))
 
+            # 写运行历史
+            cur.execute(
+                "INSERT INTO analysis_run_log "
+                "(任务ID, 所属月, 订单总数, 自购, 顾客, 异常, 无法归属, 状态) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,'成功')",
+                (task_key, month, stats.get("总数", 0), stats.get("自购", 0),
+                 stats.get("顾客", 0), stats.get("异常", 0),
+                 stats.get("无法归属", 0)))
+
         conn.commit()
         return jsonify({"ok": True, "data": {"stats": stats, "rows": len(results)}})
     except Exception as e:
@@ -435,13 +444,45 @@ def manual_override():
 
 @bp.route("/analysis/sync-status", methods=["GET"])
 def sync_status():
-    """取 log_sync 最近各维度同步时间，用于界面显示数据源新鲜度。"""
     conn = get_mw_connection()
     try:
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT 维度类型, 文件名, 文件修改时间, 行数, 状态, created_at "
                 "FROM log_sync ORDER BY id DESC LIMIT 20")
+            rows = cur.fetchall()
+        return jsonify({"ok": True, "data": rows})
+    finally:
+        conn.close()
+
+
+@bp.route("/analysis/run-log", methods=["GET"])
+def run_log():
+    """查询运行历史。query: task_key(可选), month(可选), limit"""
+    task_key = (request.args.get("task_key") or "").strip()
+    month = (request.args.get("month") or "").strip()
+    try:
+        limit = min(int(request.args.get("limit", 50)), 200)
+    except ValueError:
+        limit = 50
+
+    conds = []
+    args = []
+    if task_key:
+        conds.append("任务ID=%s")
+        args.append(task_key)
+    if month:
+        conds.append("所属月=%s")
+        args.append(month)
+    where = ("WHERE " + " AND ".join(conds)) if conds else ""
+
+    conn = get_mw_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT * FROM analysis_run_log {where} "
+                "ORDER BY id DESC LIMIT %s",
+                args + [limit])
             rows = cur.fetchall()
         return jsonify({"ok": True, "data": rows})
     finally:

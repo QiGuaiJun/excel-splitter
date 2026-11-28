@@ -57,3 +57,7 @@
 .an-reason{font-size:12px;color:var(--faint)}
 .an-ov-btn{font-size:12px;padding:4px 11px;border-radius:6px}
 .an-empty{padding:30px;text-align:center;color:var(--faint)}
+.an-runlog-wrap{margin-top:24px}
+.an-runlog-wrap .an-section-title{margin-top:0}
+.an-runlog .table-wrap{background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+.an-runlog td.warn{color:var(--err);font-weight:700}

@@ -10,6 +10,7 @@
     result: null,
     stats: null,
     sync: [],
+    runLog: [],
   };
 
   const $ = id => document.getElementById(id);
@@ -60,6 +61,43 @@
       if(j.ok) A.sync = j.data || [];
     }catch(e){ console.error("加载同步状态失败", e); }
     renderSync();
+  }
+
+  async function loadRunLog(){
+    try{
+      const r = await fetch("/api/analysis/run-log?limit=50");
+      const j = await r.json();
+      if(j.ok) A.runLog = j.data || [];
+    }catch(e){ console.error("加载运行历史失败", e); }
+    renderRunLog();
+  }
+
+  function renderRunLog(){
+    const el = $("anRunLog");
+    if(!el) return;
+    if(!A.runLog.length){
+      el.innerHTML = `<div class="an-empty">暂无运行历史</div>`;
+      return;
+    }
+    const taskNames = {};
+    (A.tasks||[]).forEach(t=>{ taskNames[t.任务键] = t.名称; });
+    el.innerHTML = `<div class="table-wrap"><table class="an-table">
+      <thead><tr><th>任务</th><th>月份</th><th>订单总数</th><th>自购</th><th>顾客</th><th>异常</th><th>无法归属</th><th>状态</th><th>运行时间</th></tr></thead>
+      <tbody>` +
+      A.runLog.map(r=>{
+        return `<tr>
+          <td>${esc(taskNames[r.任务ID]||r.任务ID)}</td>
+          <td>${esc(r.所属月)}</td>
+          <td>${r.订单总数}</td>
+          <td>${r.自购}</td>
+          <td>${r.顾客}</td>
+          <td class="${Number(r.异常)>0?'warn':''}">${r.异常}</td>
+          <td>${r.无法归属}</td>
+          <td>${esc(r.状态||'成功')}</td>
+          <td>${fmtTime(r.created_at)}</td>
+        </tr>`;
+      }).join("") +
+      `</tbody></table></div>`;
   }
 
   function renderTasks(){
@@ -134,6 +172,7 @@
         A.stats = j.data.stats;
         toast(`分析完成：共 ${j.data.rows} 单`, "ok");
         await loadResult();
+        await loadRunLog();
       } else {
         toast(j.msg || "分析失败", "err");
       }
@@ -269,6 +308,7 @@
     })();
     loadTasks();
     loadSync();
+    loadRunLog();
   }
 
   if(document.readyState === "loading"){
