@@ -39,8 +39,8 @@
   // 注意：initName 用字符串惰性解析 —— 本文件先于 clean.js / calc.js / logs.js 加载，
   // 直接写 typeof CL_init === "function" 会在加载期恒为 false，导致模块永不初始化。
   const MODULES = {
-    sources:    { crumb: "数据采集", title: "数据源管理中心", navId: "navSources",
-                  initFn: () => loadAll(), initName: null, showStepNav: false },
+    sources:    { crumb: "数据链路", title: "数据源",           navId: "navSources",
+                  initFn: () => loadWarehouseSources(), initName: null, showStepNav: false },
     distribute: { crumb: "数据链路", title: "数据分发",       navId: "navDistribute",
                   initFn: null, initName: null, showStepNav: true  },
     logs:       { crumb: "运维",      title: "运行历史",       navId: "navLogs",
@@ -105,6 +105,50 @@
   /* ---------- 加载 ---------- */
   async function loadAll(){
     await Promise.all([loadCategories(), loadSources()]);
+  }
+
+  /* ---------- 数仓数据源展示（数据采集页） ---------- */
+  async function loadWarehouseSources(){
+    const wrap = $("srcPanelWrap");
+    if(!wrap) return;
+    wrap.innerHTML = `<div class="wh-loading"><span class="spinner"></span> 正在读取数仓数据源…</div>`;
+    try{
+      const r = await fetch("/api/analysis/sources-overview");
+      const j = await r.json();
+      if(!j.ok) throw new Error(j.msg || "读取失败");
+      renderWarehouseSources(j.data || []);
+    }catch(e){
+      wrap.innerHTML = `<div class="empty-state"><div class="big">⚠️</div>读取数仓数据源失败：${esc(e.message)}<br><span style="font-size:12px;color:var(--faint)">请确认 data-converter 监测服务正在运行</span></div>`;
+    }
+  }
+
+  function renderWarehouseSources(rows){
+    const wrap = $("srcPanelWrap");
+    if(!wrap) return;
+    if(!rows.length){
+      wrap.innerHTML = `<div class="empty-state"><div class="big">📂</div>暂无数据源</div>`;
+      return;
+    }
+    const ICONS = {"dim_roster":"👥","dim_goods_dict":"🏷️","dim_ticket":"🧾","ods_youzan_order":"🛒"};
+    const cards = rows.map(r=>{
+      const stats = (r.统计||[]).map(s=>`<div class="wh-stat"><div class="n">${esc(s.v)}</div><div class="l">${esc(s.k)}</div></div>`).join("");
+      const sync = r.同步;
+      const syncHtml = sync
+        ? `<div class="wh-sync ${sync.状态==="成功"?"ok":"err"}"><span class="dot"></span>最近同步 ${esc(sync.created_at||"—")} · ${esc(sync.状态||"—")} · ${esc(sync.文件名||"—")}（${sync.行数??0} 行）</div>`
+        : `<div class="wh-sync"><span class="dot"></span>尚无同步记录</div>`;
+      return `
+      <div class="wh-card">
+        <div class="wh-head">
+          <div class="wh-icon">${ICONS[r.表名]||"📄"}</div>
+          <div class="wh-name">${esc(r.名称)}</div>
+          <span class="wh-tbl">${esc(r.表名)}</span>
+        </div>
+        <div class="wh-count">${r.行数??0} <span class="u">行</span></div>
+        <div class="wh-stats">${stats}</div>
+        ${syncHtml}
+      </div>`;
+    }).join("");
+    wrap.innerHTML = `<div class="wh-grid">${cards}</div>`;
   }
 
   async function loadCategories(){

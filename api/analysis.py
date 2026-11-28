@@ -535,6 +535,89 @@ def sync_status():
         conn.close()
 
 
+@bp.route("/analysis/sources-overview", methods=["GET"])
+def sources_overview():
+    """数据采集页：展示 memberworkbench 数仓各维度源的数据情况。
+
+    返回 4 个维度源（花名册/商品字典/小票/有赞订单）的行数、关键统计、
+    最新同步时间（取自 log_sync）。
+    """
+    conn = get_mw_connection()
+    try:
+        with conn.cursor() as cur:
+            def _count(table):
+                cur.execute(f"SELECT COUNT(*) AS c FROM {table}")
+                return int(cur.fetchone()["c"])
+
+            def _latest(dim):
+                cur.execute(
+                    "SELECT 维度类型, 文件名, 行数, 状态, created_at "
+                    "FROM log_sync WHERE 维度类型=%s ORDER BY id DESC LIMIT 1", (dim,))
+                return cur.fetchone()
+
+            # 花名册
+            cur.execute("SELECT 在职状态, COUNT(*) AS c FROM dim_roster GROUP BY 在职状态")
+            roster_st = {r["在职状态"] or "空": int(r["c"]) for r in cur.fetchall()}
+            roster_stats = [{"k": "在职", "v": roster_st.get("在职", 0)},
+                            {"k": "离职", "v": roster_st.get("离职", 0)}]
+            roster_count = _count("dim_roster")
+
+            # 商品字典
+            cur.execute("SELECT COUNT(DISTINCT 一级分类) AS c FROM dim_goods_dict")
+            goods_cat = int(cur.fetchone()["c"])
+            goods_count = _count("dim_goods_dict")
+
+            # 小票
+            cur.execute("SELECT MIN(提单时间) AS mn, MAX(提单时间) AS mx, "
+                        "COUNT(DISTINCT 消费者手机号) AS p FROM dim_ticket")
+            t = cur.fetchone()
+            ticket_count = _count("dim_ticket")
+
+            # 有赞订单
+            cur.execute("SELECT MIN(订单创建时间) AS mn, MAX(订单创建时间) AS mx FROM ods_youzan_order")
+            y = cur.fetchone()
+            cur.execute("SELECT 订单状态, COUNT(*) AS c FROM ods_youzan_order GROUP BY 订单状态")
+            yz_st = {r["订单状态"] or "空": int(r["c"]) for r in cur.fetchall()}
+            youzan_count = _count("ods_youzan_order")
+
+            def _fmt_t(v):
+                if v is None:
+                    return "—"
+                s = str(v)
+                return s[:10]  # 日期部分 YYYY-MM-DD
+
+            def _sync(dim):
+                r = _latest(dim)
+                if not r:
+                    return None
+                return {"维度类型": r["维度类型"], "文件名": r["文件名"],
+                        "行数": r["行数"], "状态": r["状态"],
+                        "created_at": str(r["created_at"]) if r["created_at"] else ""}
+
+            ticket_mn, ticket_mx = _fmt_t(t["mn"]), _fmt_t(t["mx"])
+            youzan_mn, youzan_mx = _fmt_t(y["mn"]), _fmt_t(y["mx"])
+
+            data = [
+                {"表名": "dim_roster", "名称": "员工花名册", "行数": roster_count,
+                 "统计": roster_stats, "同步": _sync("花名册")},
+                {"表名": "dim_goods_dict", "名称": "商品字典", "行数": goods_count,
+                 "统计": [{"k": "一级分类数", "v": goods_cat}], "同步": _sync("商品字典")},
+                {"表名": "dim_ticket", "名称": "线下小票", "行数": ticket_count,
+                 "统计": [{"k": "时间范围", "v": f"{ticket_mn} ~ {ticket_mx}"},
+                          {"k": "唯一手机号", "v": int(t["p"])}], "同步": _sync("小票")},
+                {"表名": "ods_youzan_order", "名称": "有赞订单", "行数": youzan_count,
+                 "统计": [{"k": "时间范围", "v": f"{youzan_mn} ~ {youzan_mx}"},
+                          {"k": "已完成", "v": yz_st.get("已完成", 0)},
+                          {"k": "已关闭", "v": yz_st.get("已关闭", 0)},
+                          {"k": "待发货", "v": yz_st.get("待发货", 0)},
+                          {"k": "已发货", "v": yz_st.get("已发货", 0)}],
+                 "同步": _sync("有赞订单")},
+            ]
+        return jsonify({"ok": True, "data": data})
+    finally:
+        conn.close()
+
+
 @bp.route("/analysis/run-log", methods=["GET"])
 def run_log():
     """查询运行历史。query: task_key(可选), month(时间区间，可选), limit"""
