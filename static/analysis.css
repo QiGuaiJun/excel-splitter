@@ -16,7 +16,7 @@
   display:flex;align-items:center;gap:10px;flex-wrap:wrap;
   background:#fff;border:1px solid var(--line);border-radius:12px;
   padding:12px 16px;margin-bottom:14px;font-size:13px;color:var(--sub);
-  box-shadow:var(--shadow);
+  box-shadow:0 1px 3px rgba(0,0,0,.05);
 }
 .an-rangebar .an-range-label{font-weight:700;color:var(--ink);white-space:nowrap}
 .an-rangebar .an-range-sep{color:var(--faint)}
@@ -24,7 +24,7 @@
 .an-range-now{margin-left:auto}
 
 .an-task-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
-.an-task-card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px;display:flex;flex-direction:column;gap:14px}
+.an-task-card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 1px 3px rgba(0,0,0,.05);padding:20px;display:flex;flex-direction:column;gap:14px}
 .an-task-card.off{opacity:.62}
 .an-task-head{display:flex;align-items:center;gap:10px}
 .an-task-icon{width:40px;height:40px;border-radius:10px;background:var(--primary-soft);display:flex;align-items:center;justify-content:center;font-size:20px;flex:none}
@@ -37,7 +37,7 @@
 .an-task-last{font-size:12px;color:var(--faint)}
 
 .an-result{margin-top:20px}
-.an-result-card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px}
+.an-result-card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 1px 3px rgba(0,0,0,.05);padding:22px}
 .an-result-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
 .an-result-head h3{font-size:16px;font-weight:700;margin:0}
 .an-result-head .spacer{flex:1}
