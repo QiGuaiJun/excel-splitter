@@ -68,6 +68,36 @@ def next_month_start(month):
     return f"{y}-{m + 1:02d}-01 00:00:00"
 
 
+def parse_range(month):
+    """把时间范围参数解析成 (start, end_exclusive, label)。
+
+    接受两种形式：
+    - "YYYY-MM"          单月（兼容旧接口）
+    - "YYYY-MM~YYYY-MM"  自定义区间（起~止，闭区间）
+
+    start 形如 "YYYY-MM-01 00:00:00"，end_exclusive 为终止月下月 1 号，
+    label 直接回传原文用于写库（时间区间列）。
+    """
+    m = (month or "").strip()
+    if not m:
+        raise ValueError("时间范围为空")
+    if "~" in m:
+        parts = m.split("~")
+        if len(parts) != 2:
+            raise ValueError("时间范围格式应为 YYYY-MM~YYYY-MM")
+        start_m = parts[0].strip()
+        end_m = parts[1].strip()
+        datetime.strptime(start_m, "%Y-%m")
+        datetime.strptime(end_m, "%Y-%m")
+        # 起止月顺序校验：end 不得早于 start
+        if end_m < start_m:
+            raise ValueError("结束月份早于开始月份")
+        return f"{start_m}-01 00:00:00", next_month_start(end_m), m
+    # 单月
+    datetime.strptime(m, "%Y-%m")
+    return f"{m}-01 00:00:00", next_month_start(m), m
+
+
 # 健康值档位（b12 / m00549 用户定死）
 HEALTH_MANUAL = 100          # 人工干预
 HEALTH_SELF_UNIQUE = 100     # 自购手机号唯一命中
@@ -169,14 +199,16 @@ def _build_row(o, order_no, consultant, market, purchase, health, reason,
 # ---------------------------------------------------------------------------
 # 分析：积分加钱购
 # ---------------------------------------------------------------------------
-def _run_jfqjg(cur, month, roster, ticket, override):
+def _run_jfqjg(cur, range_arg, roster, ticket, override):
     """积分加钱购：过滤→清洗→匹配→打分。
 
+    range_arg 为时间范围字符串（"YYYY-MM" 或 "YYYY-MM~YYYY-MM"）。
     返回 (results, stats, dwd_rows)：
     - results：ADS 层结果行（不脱敏）
     - stats：统计
     - dwd_rows：DWD 层（过滤后 + 手机号清洗）的行，逐条写 dwd_order_cleaned
     """
+    start, end_exclusive, label = parse_range(range_arg)
     cur.execute(
         """
         SELECT o.订单号, o.商品名称, o.订单状态, o.订单创建时间,
@@ -190,7 +222,7 @@ def _run_jfqjg(cur, month, roster, ticket, override):
           AND o.订单创建时间 >= %s
           AND o.订单创建时间 < %s
         """,
-        (f"{month}-01 00:00:00", next_month_start(month)),
+        (start, end_exclusive),
     )
     orders = cur.fetchall()
 
@@ -312,7 +344,7 @@ def list_tasks():
 
 @bp.route("/analysis/run", methods=["POST"])
 def run_analysis():
-    """运行一个分析任务。JSON: {task_key, month}"""
+    """运行一个分析任务。JSON: {task_key, month}，month 支持 "YYYY-MM" 或 "YYYY-MM~YYYY-MM"。"""
     data = request.get_json(force=True, silent=True) or {}
     task_key = (data.get("task_key") or "").strip()
     month = (data.get("month") or "").strip()
@@ -320,9 +352,9 @@ def run_analysis():
         return jsonify({"ok": False, "msg": "缺少 task_key 或 month"}), 400
 
     try:
-        datetime.strptime(month, "%Y-%m")
-    except ValueError:
-        return jsonify({"ok": False, "msg": "month 格式应为 YYYY-MM"}), 400
+        start, end_exclusive, label = parse_range(month)
+    except ValueError as e:
+        return jsonify({"ok": False, "msg": f"month 格式错误：{e}"}), 400
 
     if task_key != "jfqjg":
         return jsonify({"ok": False, "msg": f"任务 {task_key} 尚未实现"}), 400
@@ -344,11 +376,11 @@ def run_analysis():
 
             results, stats, dwd_rows = _run_jfqjg(cur, month, roster, ticket, override)
 
-            # DWD 层：先删同月旧数据，再写清洗后明细
+            # DWD 层：先删同区间旧数据，再写清洗后明细
             cur.execute(
                 "DELETE FROM dwd_order_cleaned "
                 "WHERE 订单创建时间 >= %s AND 订单创建时间 < %s",
-                (f"{month}-01 00:00:00", next_month_start(month)))
+                (start, end_exclusive))
             for d in dwd_rows:
                 cur.execute(
                     "INSERT INTO dwd_order_cleaned "
@@ -361,18 +393,18 @@ def run_analysis():
                      d["收货人手机号"], d["订单抵用积分数"],
                      d["商品实际成交金额"], d["一级分类"], d["手机号是否脏"]))
 
-            # 写库：先删同任务同月旧结果，再插入
+            # 写库：先删同任务同区间旧结果，再插入
             cur.execute(
-                "DELETE FROM ads_analysis_result WHERE 任务ID=%s AND 所属月=%s",
-                (task_key, month))
+                "DELETE FROM ads_analysis_result WHERE 任务ID=%s AND 时间区间=%s",
+                (task_key, label))
             for r in results:
                 cur.execute(
                     "INSERT INTO ads_analysis_result "
-                    "(任务ID, 所属月, 健康值, 健康值原因, 是否人工干预, 订单号, 健康顾问, "
+                    "(任务ID, 时间区间, 健康值, 健康值原因, 是否人工干预, 订单号, 健康顾问, "
                     " 归属市场, 购买属性, 买家姓名, 人员编码, 买家手机号, 商品数量, "
                     " 订单创建时间, 订单成交金额, 商品名称, 订单抵用积分数) "
                     "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                    (task_key, month, r["健康值"], r["健康值原因"], r["是否人工干预"],
+                    (task_key, label, r["健康值"], r["健康值原因"], r["是否人工干预"],
                      r["订单号"], r["健康顾问"], r["归属市场"], r["购买属性"],
                      r["买家姓名"], r["人员编码"], r["买家手机号"], r["商品数量"],
                      r["订单创建时间"], r["订单成交金额"], r["商品名称"],
@@ -398,9 +430,9 @@ def run_analysis():
             # 写运行历史
             cur.execute(
                 "INSERT INTO analysis_run_log "
-                "(任务ID, 所属月, 订单总数, 自购, 顾客, 异常, 无法归属, 状态) "
+                "(任务ID, 时间区间, 订单总数, 自购, 顾客, 异常, 无法归属, 状态) "
                 "VALUES (%s,%s,%s,%s,%s,%s,%s,'成功')",
-                (task_key, month, stats.get("总数", 0), stats.get("自购", 0),
+                (task_key, label, stats.get("总数", 0), stats.get("自购", 0),
                  stats.get("顾客", 0), stats.get("异常", 0),
                  stats.get("无法归属", 0)))
 
@@ -415,7 +447,7 @@ def run_analysis():
 
 @bp.route("/analysis/result", methods=["GET"])
 def get_result():
-    """查询某任务某月结果。query: task_key, month"""
+    """查询某任务某区间结果。query: task_key, month"""
     task_key = (request.args.get("task_key") or "").strip()
     month = (request.args.get("month") or "").strip()
     if not task_key or not month:
@@ -426,7 +458,7 @@ def get_result():
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT * FROM ads_analysis_result "
-                "WHERE 任务ID=%s AND 所属月=%s ORDER BY 健康值 DESC, 订单号",
+                "WHERE 任务ID=%s AND 时间区间=%s ORDER BY 健康值 DESC, 订单号",
                 (task_key, month))
             rows = cur.fetchall()
         return jsonify({"ok": True, "data": rows, "total": len(rows)})
@@ -505,7 +537,7 @@ def sync_status():
 
 @bp.route("/analysis/run-log", methods=["GET"])
 def run_log():
-    """查询运行历史。query: task_key(可选), month(可选), limit"""
+    """查询运行历史。query: task_key(可选), month(时间区间，可选), limit"""
     task_key = (request.args.get("task_key") or "").strip()
     month = (request.args.get("month") or "").strip()
     try:
@@ -519,7 +551,7 @@ def run_log():
         conds.append("任务ID=%s")
         args.append(task_key)
     if month:
-        conds.append("所属月=%s")
+        conds.append("时间区间=%s")
         args.append(month)
     where = ("WHERE " + " AND ".join(conds)) if conds else ""
 
@@ -527,8 +559,9 @@ def run_log():
     try:
         with conn.cursor() as cur:
             cur.execute(
-                f"SELECT * FROM analysis_run_log {where} "
-                "ORDER BY id DESC LIMIT %s",
+                f"SELECT r.*, a.名称 AS 任务名称 FROM analysis_run_log r "
+                f"LEFT JOIN analysis a ON a.任务键 = r.任务ID {where} "
+                "ORDER BY r.id DESC LIMIT %s",
                 args + [limit])
             rows = cur.fetchall()
         return jsonify({"ok": True, "data": rows})
@@ -538,7 +571,7 @@ def run_log():
 
 @bp.route("/analysis/download", methods=["GET"])
 def download_result():
-    """下载某任务某月明细总表（CSV，10 列固定顺序 + 脱敏）。"""
+    """下载某任务某区间明细总表（CSV，10 列固定顺序 + 脱敏）。"""
     task_key = (request.args.get("task_key") or "").strip()
     month = (request.args.get("month") or "").strip()
     if not task_key or not month:
@@ -549,7 +582,7 @@ def download_result():
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT * FROM ads_analysis_result "
-                "WHERE 任务ID=%s AND 所属月=%s ORDER BY 健康顾问, 订单号",
+                "WHERE 任务ID=%s AND 时间区间=%s ORDER BY 健康顾问, 订单号",
                 (task_key, month))
             rows = cur.fetchall()
     finally:

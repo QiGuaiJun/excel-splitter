@@ -23,12 +23,9 @@ import re
 BASE_DIR = Path(__file__).resolve().parent.parent
 INDEX_HTML = BASE_DIR / "templates" / "index.html"
 LOGS_CSS = BASE_DIR / "static" / "logs.css"
-CLEAN_CSS = BASE_DIR / "static" / "clean.css"
-CALC_CSS = BASE_DIR / "static" / "calc.css"
 SOURCES_JS = BASE_DIR / "static" / "sources.js"
-CLEAN_JS = BASE_DIR / "static" / "clean.js"
-CALC_JS = BASE_DIR / "static" / "calc.js"
 LOGS_JS = BASE_DIR / "static" / "logs.js"
+ANALYSIS_JS = BASE_DIR / "static" / "analysis.js"
 
 
 def _read(path: Path) -> str:
@@ -189,23 +186,16 @@ def test_log_table_columns_are_shrinkable():
 def test_module_init_resolved_by_name_at_runtime():
     """模块 init 必须在点击时按名字解析，不能在加载期用 typeof 求值。"""
     js = _read(SOURCES_JS)
-    assert 'initName: "CL_init"' in js
-    assert 'initName: "CA_init"' in js
     assert 'initName: "LOG_init"' in js
+    assert 'initName: "AN_init"' in js
     assert 'typeof window[cfg.initName] === "function"' in js
 
 
 def test_task_lists_render_visible_error_when_api_fails():
-    """清洗 / 计算 / 运行历史接口失败时要给出可见提示，不能整块留白。"""
-    for path in (CLEAN_JS, CALC_JS, LOGS_JS):
-        js = _read(path)
-        assert "renderLoadError" in js, f"{path.name} 缺少接口失败时的可见提示"
-        assert "empty-state" in js, f"{path.name} 空态样式没有复用统一类"
-
-
-def test_clean_and_calc_workspaces_collapse_on_narrow_viewport():
-    """清洗 / 计算的配置区与预览区在窄视口要上下排列。"""
-    for path in (CLEAN_CSS, CALC_CSS):
-        css = _read(path)
-        assert "max-width: 1180px" in css, f"{path.name} 缺少窄屏单列回退"
-        assert "minmax(0, 1fr)" in css
+    """运行历史接口失败时要给出可见提示，不能整块留白。"""
+    js = _read(LOGS_JS)
+    assert "renderLoadError" in js, "logs.js 缺少接口失败时的可见提示"
+    assert "empty-state" in js, "logs.js 空态样式没有复用统一类"
+    # 分析页接口失败也要有可见空态，不留白
+    an_js = _read(ANALYSIS_JS)
+    assert "an-empty" in an_js, "analysis.js 缺少空态占位"

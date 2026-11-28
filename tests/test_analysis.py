@@ -20,6 +20,7 @@ from api.analysis import (
     clean_phone,
     mask_phone,
     next_month_start,
+    parse_range,
     trim_amount,
 )
 
@@ -70,6 +71,24 @@ class TestNextMonthStart:
 
     def test_december_rollover(self):
         assert next_month_start("2026-12") == "2027-01-01 00:00:00"
+
+
+class TestParseRange:
+    def test_single_month(self):
+        assert parse_range("2026-11") == (
+            "2026-11-01 00:00:00", "2026-12-01 00:00:00", "2026-11")
+
+    def test_range(self):
+        assert parse_range("2026-10~2026-11") == (
+            "2026-10-01 00:00:00", "2026-12-01 00:00:00", "2026-10~2026-11")
+
+    def test_end_before_start(self):
+        with pytest.raises(ValueError):
+            parse_range("2026-11~2026-10")
+
+    def test_empty(self):
+        with pytest.raises(ValueError):
+            parse_range("")
 
 
 class TestPickRoster:

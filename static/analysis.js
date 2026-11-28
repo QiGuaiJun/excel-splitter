@@ -5,12 +5,12 @@
 
   const A = {
     tasks: [],
-    curTask: null,     // 当前选中的任务键
-    curMonth: "",      // 当前月份
+    curTask: null,       // 当前选中的任务键
+    curRangeStart: "",   // 开始月份 YYYY-MM
+    curRangeEnd: "",     // 结束月份 YYYY-MM
     result: null,
     stats: null,
     sync: [],
-    runLog: [],
   };
 
   const $ = id => document.getElementById(id);
@@ -63,43 +63,6 @@
     renderSync();
   }
 
-  async function loadRunLog(){
-    try{
-      const r = await fetch("/api/analysis/run-log?limit=50");
-      const j = await r.json();
-      if(j.ok) A.runLog = j.data || [];
-    }catch(e){ console.error("加载运行历史失败", e); }
-    renderRunLog();
-  }
-
-  function renderRunLog(){
-    const el = $("anRunLog");
-    if(!el) return;
-    if(!A.runLog.length){
-      el.innerHTML = `<div class="an-empty">暂无运行历史</div>`;
-      return;
-    }
-    const taskNames = {};
-    (A.tasks||[]).forEach(t=>{ taskNames[t.任务键] = t.名称; });
-    el.innerHTML = `<div class="table-wrap"><table class="an-table">
-      <thead><tr><th>任务</th><th>月份</th><th>订单总数</th><th>自购</th><th>顾客</th><th>异常</th><th>无法归属</th><th>状态</th><th>运行时间</th></tr></thead>
-      <tbody>` +
-      A.runLog.map(r=>{
-        return `<tr>
-          <td>${esc(taskNames[r.任务ID]||r.任务ID)}</td>
-          <td>${esc(r.所属月)}</td>
-          <td>${r.订单总数}</td>
-          <td>${r.自购}</td>
-          <td>${r.顾客}</td>
-          <td class="${Number(r.异常)>0?'warn':''}">${r.异常}</td>
-          <td>${r.无法归属}</td>
-          <td>${esc(r.状态||'成功')}</td>
-          <td>${fmtTime(r.created_at)}</td>
-        </tr>`;
-      }).join("") +
-      `</tbody></table></div>`;
-  }
-
   function renderTasks(){
     const el = $("anTaskList");
     if(!el) return;
@@ -118,10 +81,6 @@
             <div class="an-task-sub">${esc(t.任务键)}</div>
           </div>
           <span class="an-task-tag ${on?'on':'off'}">${on?'已启用':'未启用'}</span>
-        </div>
-        <div class="an-task-body">
-          <label>月份</label>
-          <input type="month" id="anMonth_${esc(t.任务键)}" value="${esc(A.curMonth||'')}">
         </div>
         <button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="AN_run('${esc(t.任务键)}')">${on?'▶ 开始分析':'暂未启用'}</button>
         <div class="an-task-last">${t.最后运行时间?'上次运行 '+fmtTime(t.最后运行时间):'尚未运行'}</div>
@@ -153,11 +112,31 @@
       }).join("");
   }
 
+  /* ---------- 时间区间 ---------- */
+  function currentMonthStr(){
+    const d = new Date();
+    const pad = n=>String(n).padStart(2,"0");
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}`;
+  }
+  function rangeArg(){
+    const s = A.curRangeStart, e = A.curRangeEnd;
+    if(s === e) return s;
+    return `${s}~${e}`;
+  }
+  window.AN_thisMonth = function(){
+    const m = currentMonthStr();
+    A.curRangeStart = m; A.curRangeEnd = m;
+    $("anRangeStart").value = m;
+    $("anRangeEnd").value = m;
+  };
+
   /* ---------- 运行分析 ---------- */
   window.AN_run = async function(taskKey){
-    const monthInput = $("anMonth_" + taskKey);
-    const month = monthInput ? monthInput.value : "";
-    if(!month){ toast("请先选择月份", "err"); return; }
+    const s = ($("anRangeStart")||{}).value || "";
+    const e = ($("anRangeEnd")||{}).value || "";
+    if(!s || !e){ toast("请先选择时间区间", "err"); return; }
+    if(e < s){ toast("结束月份不能早于开始月份", "err"); return; }
+    const month = (s === e) ? s : `${s}~${e}`;
     const btn = event && event.target;
     if(btn){ btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 分析中…'; }
     try{
@@ -168,11 +147,11 @@
       });
       const j = await r.json();
       if(j.ok){
-        A.curTask = taskKey; A.curMonth = month;
+        A.curTask = taskKey;
+        A.curRangeStart = s; A.curRangeEnd = e;
         A.stats = j.data.stats;
         toast(`分析完成：共 ${j.data.rows} 单`, "ok");
         await loadResult();
-        await loadRunLog();
       } else {
         toast(j.msg || "分析失败", "err");
       }
@@ -184,9 +163,10 @@
   };
 
   async function loadResult(){
-    if(!A.curTask || !A.curMonth) return;
+    if(!A.curTask || !A.curRangeStart) return;
+    const month = rangeArg();
     try{
-      const r = await fetch(`/api/analysis/result?task_key=${encodeURIComponent(A.curTask)}&month=${encodeURIComponent(A.curMonth)}`);
+      const r = await fetch(`/api/analysis/result?task_key=${encodeURIComponent(A.curTask)}&month=${encodeURIComponent(month)}`);
       const j = await r.json();
       if(j.ok) A.result = j.data || [];
     }catch(e){ console.error("加载结果失败", e); }
@@ -207,9 +187,9 @@
     let html = `
     <div class="an-result-card">
       <div class="an-result-head">
-        <h3>${esc(A.curTask)} · ${esc(A.curMonth)} 分析结果</h3>
+        <h3>${esc(A.curTask)} · ${esc(rangeArg())} 分析结果</h3>
         <span class="spacer"></span>
-        <a class="btn btn-ghost" href="/api/analysis/download?task_key=${encodeURIComponent(A.curTask)}&month=${encodeURIComponent(A.curMonth)}">⬇ 下载明细总表</a>
+        <a class="btn btn-ghost" href="/api/analysis/download?task_key=${encodeURIComponent(A.curTask)}&month=${encodeURIComponent(rangeArg())}">⬇ 下载明细总表</a>
         <button class="btn btn-ghost" onclick="AN_close()">关闭</button>
       </div>
       <div class="an-stats">
@@ -301,14 +281,14 @@
 
   /* ---------- 初始化 ---------- */
   function init(){
-    A.curMonth = (function(){
-      const d = new Date();
-      const pad = n=>String(n).padStart(2,"0");
-      return `${d.getFullYear()}-${pad(d.getMonth()+1)}`;
-    })();
+    const m = currentMonthStr();
+    A.curRangeStart = m;
+    A.curRangeEnd = m;
+    const s = $("anRangeStart"), e = $("anRangeEnd");
+    if(s) s.value = m;
+    if(e) e.value = m;
     loadTasks();
     loadSync();
-    loadRunLog();
   }
 
   if(document.readyState === "loading"){

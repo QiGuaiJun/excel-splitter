@@ -12,7 +12,18 @@
 .an-syncbar .an-sync-dot.err{background:var(--err)}
 .an-syncbar .an-sync-empty{color:var(--faint)}
 
-.an-task-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
+.an-rangebar{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  background:#fff;border:1px solid var(--line);border-radius:12px;
+  padding:12px 16px;margin-bottom:14px;font-size:13px;color:var(--sub);
+  box-shadow:var(--shadow);
+}
+.an-rangebar .an-range-label{font-weight:700;color:var(--ink);white-space:nowrap}
+.an-rangebar .an-range-sep{color:var(--faint)}
+.an-range-input{padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;color:var(--ink);background:#fff}
+.an-range-now{margin-left:auto}
+
+.an-task-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
 .an-task-card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px;display:flex;flex-direction:column;gap:14px}
 .an-task-card.off{opacity:.62}
 .an-task-head{display:flex;align-items:center;gap:10px}
@@ -22,9 +33,6 @@
 .an-task-tag{margin-left:auto;font-size:12px;padding:3px 10px;border-radius:999px;font-weight:600}
 .an-task-tag.on{background:var(--primary-soft);color:var(--primary-d)}
 .an-task-tag.off{background:#f1f5f4;color:var(--faint)}
-.an-task-body{display:flex;align-items:center;gap:10px}
-.an-task-body label{font-size:12.5px;color:var(--sub);white-space:nowrap}
-.an-task-body input[type=month]{flex:1;min-width:0}
 .an-task-run{width:100%;justify-content:center}
 .an-task-last{font-size:12px;color:var(--faint)}
 
@@ -57,7 +65,3 @@
 .an-reason{font-size:12px;color:var(--faint)}
 .an-ov-btn{font-size:12px;padding:4px 11px;border-radius:6px}
 .an-empty{padding:30px;text-align:center;color:var(--faint)}
-.an-runlog-wrap{margin-top:24px}
-.an-runlog-wrap .an-section-title{margin-top:0}
-.an-runlog .table-wrap{background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
-.an-runlog td.warn{color:var(--err);font-weight:700}
