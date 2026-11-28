@@ -21,6 +21,7 @@ import threading
 
 from flask import Flask, render_template
 
+from api.analysis import bp as analysis_bp
 from api.calc import bp as calc_bp
 from api.clean import bp as clean_bp
 from api.collect import bp as collect_bp
@@ -40,6 +41,7 @@ app.register_blueprint(clean_bp, url_prefix="/api")
 app.register_blueprint(calc_bp, url_prefix="/api")
 app.register_blueprint(distribute_bp, url_prefix="/api")
 app.register_blueprint(desensitize_bp, url_prefix="/api")
+app.register_blueprint(analysis_bp, url_prefix="/api")
 
 app.config["MAX_CONTENT_LENGTH"] = 512 * 1024 * 1024  # 最大 512MB
 

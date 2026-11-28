@@ -200,6 +200,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
 <link rel="stylesheet" href="/static/clean.css">
 <link rel="stylesheet" href="/static/calc.css">
 <link rel="stylesheet" href="/static/desensitize.css">
+<link rel="stylesheet" href="/static/analysis.css">
 </head>
 <body>
 <div class="app">
@@ -226,6 +227,9 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
         <div class="sub-steps" id="distSubSteps"></div>
         <div class="nav-item" id="navDesensitize" onclick="goModule('desensitize')">
           <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z" stroke="#9fc0b9" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="nav-label">全表脱敏</span>
+        </div>
+        <div class="nav-item" id="navAnalysis" onclick="goModule('analysis')">
+          <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 19h16M4 15l4-4 4 4 6-7" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="nav-label">分析清单</span>
         </div>
       </div>
       <div class="nav-section">
@@ -572,6 +576,19 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
         </div>
 
         <div class="des-result" id="desResult"></div>
+      </section>
+
+      <!-- 分析清单 -->
+      <section class="panel" data-module="analysis">
+        <div class="page-head">
+          <div>
+            <h2>分析清单</h2>
+            <p class="page-sub">选月份、点「开始分析」，后台自动跑完整链路（体检→过滤→清洗→匹配→打分→写库），界面只回结果与异常。</p>
+          </div>
+        </div>
+        <div class="an-syncbar" id="anSyncBar"></div>
+        <div class="an-task-list" id="anTaskList"></div>
+        <div class="an-result" id="anResult"></div>
       </section>
     </div>
 
@@ -1372,5 +1389,6 @@ renderNav();goStep(1);
 <script src="/static/clean.js"></script>
 <script src="/static/calc.js"></script>
 <script src="/static/desensitize.js"></script>
+<script src="/static/analysis.js"></script>
 </body>
 </html>

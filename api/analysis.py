@@ -1,0 +1,502 @@
+# -*- coding: utf-8 -*-
+"""分析任务 API：点「开始分析」跑一条链路（体检→过滤→清洗→匹配→打分→写库）。
+
+「积分加钱购」是第一个实现的分析类型。每个分析类型 = 一个函数 + analysis 表一行。
+逻辑在代码里（不建规则引擎），结果写 memberworkbench 的 ads_analysis_result /
+dws_order_matched / log_manual_override。
+
+连接走 db.memberworkbench（3306 memberworkbench），不复用 db.connection.py（3307）。
+"""
+import io
+import sys
+from collections import defaultdict
+from datetime import datetime
+
+from flask import Blueprint, jsonify, request, send_file
+
+from db.memberworkbench import get_mw_connection
+
+bp = Blueprint("analysis", __name__)
+
+# 产出固定 10 列顺序（m00645 用户定死）
+OUTPUT_COLUMNS = [
+    "健康顾问", "归属市场", "订单号", "商品名称", "订单创建时间",
+    "买家姓名", "买家手机号", "订单抵用积分数", "商品实际成交金额", "购买属性",
+]
+
+
+# ---------------------------------------------------------------------------
+# 纯函数（可单测）
+# ---------------------------------------------------------------------------
+def mask_phone(p):
+    """手机号脱敏：前3位****后4位。"""
+    p = (p or "").strip()
+    if len(p) == 11:
+        return p[:3] + "****" + p[-4:]
+    return p
+
+
+def trim_amount(v):
+    """金额去尾零：9.90 -> 9.9，9.00 -> 9。"""
+    if v is None:
+        return "0"
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return "0"
+    if f == int(f):
+        return str(int(f))
+    return f"{f:.1f}"
+
+
+def clean_phone(v):
+    """清洗手机号：去制表符/换行/空格，返回 (归一后手机号, 是否脏)。"""
+    if v is None:
+        return "", True
+    s = str(v).strip()
+    s = s.replace("\t", "").replace("\n", "").replace("\r", "").replace(" ", "")
+    if len(s) != 11 or not s.isdigit():
+        return s, True
+    return s, False
+
+
+def next_month_start(month):
+    """YYYY-MM -> 下月 YYYY-MM-01 00:00:00。"""
+    y, m = int(month[:4]), int(month[5:7])
+    if m == 12:
+        return f"{y + 1}-01-01 00:00:00"
+    return f"{y}-{m + 1:02d}-01 00:00:00"
+
+
+# 健康值档位（b12 / m00549 用户定死）
+HEALTH_MANUAL = 100          # 人工干预
+HEALTH_SELF_UNIQUE = 100     # 自购手机号唯一命中
+HEALTH_CUSTOMER_UNIQUE = 100 # 顾客小票唯一命中
+HEALTH_RECEIVER_FALLBACK = 85 # 收货人手机号兜底
+HEALTH_MULTI_RECENT = 80     # 多顾问最近一单消歧
+HEALTH_ROSTER_CONFLICT = 70  # 花名册冲突（异常）
+HEALTH_PHONE_DIRTY = 65      # 手机号脏（异常）
+HEALTH_RESIGNED = 60         # 顾问离职无接手（异常）
+HEALTH_UNMATCHED = 60        # 无法归属（异常）
+HEALTH_THRESHOLD = 70        # ≤70 标异常
+
+
+# ---------------------------------------------------------------------------
+# 数据读取（一次拉进内存）
+# ---------------------------------------------------------------------------
+def _load_roster(cur):
+    """dim_roster -> {手机号: [记录...]}，只收 11 位干净手机号。"""
+    roster = defaultdict(list)
+    cur.execute(
+        "SELECT 手机号码, 员工姓名, 所在部门, 岗位编码, 岗位角色, 在职状态, 是否冲突 "
+        "FROM dim_roster"
+    )
+    for r in cur.fetchall():
+        p, dirty = clean_phone(r["手机号码"])
+        if dirty:
+            continue
+        roster[p].append({
+            "姓名": r["员工姓名"], "部门": r["所在部门"],
+            "编码": r["岗位编码"], "角色": r["岗位角色"],
+            "在职状态": r["在职状态"], "是否冲突": int(r["是否冲突"] or 0),
+        })
+    return roster
+
+
+def _load_ticket(cur):
+    """dim_ticket -> {手机号: [记录...]}，只收 11 位干净手机号。"""
+    ticket = defaultdict(list)
+    cur.execute(
+        "SELECT 消费者手机号, 健康顾问, 归属市场, 提单时间 FROM dim_ticket"
+    )
+    for r in cur.fetchall():
+        p, dirty = clean_phone(r["消费者手机号"])
+        if dirty:
+            continue
+        ticket[p].append({
+            "顾问": r["健康顾问"], "市场": r["归属市场"],
+            "提单时间": r["提单时间"],
+        })
+    return ticket
+
+
+def _load_override(cur):
+    """log_manual_override -> {订单号: 新顾问}。"""
+    cur.execute(
+        "SELECT 订单号, 新顾问 FROM log_manual_override ORDER BY id"
+    )
+    ov = {}
+    for r in cur.fetchall():
+        ov[r["订单号"]] = r["新顾问"]
+    return ov
+
+
+def _pick_roster(matched):
+    """花名册多记录时：在职优先，否则取第一条。"""
+    for m in matched:
+        if m["在职状态"] == "在职":
+            return m
+    return matched[0]
+
+
+def _build_row(o, order_no, consultant, market, purchase, health, reason,
+               manual, code=""):
+    """构造 ads_analysis_result 一行（dict）。"""
+    return {
+        "订单号": order_no,
+        "健康顾问": consultant,
+        "归属市场": market,
+        "购买属性": purchase,
+        "健康值": health,
+        "健康值原因": reason,
+        "是否人工干预": manual,
+        "买家姓名": o["买家姓名"] or "",
+        "人员编码": code,
+        "买家手机号": mask_phone(o["买家手机号"]),
+        "商品数量": o["商品数量"] or "",
+        "订单创建时间": o["订单创建时间"],
+        "订单成交金额": trim_amount(o["商品实际成交金额"]),
+        "商品名称": o["商品名称"] or "",
+        "订单抵用积分数": o["订单抵用积分数"] or 0,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 分析：积分加钱购
+# ---------------------------------------------------------------------------
+def _run_jfqjg(cur, month, roster, ticket, override):
+    """积分加钱购：过滤→清洗→匹配→打分，返回结果行列表 + 统计。"""
+    cur.execute(
+        """
+        SELECT o.订单号, o.商品名称, o.订单状态, o.订单创建时间,
+               o.买家姓名, o.买家手机号, o.收货人手机号,
+               o.订单抵用积分数, o.商品实际成交金额, o.商品数量
+        FROM ods_youzan_order o
+        JOIN dim_goods_dict d ON o.商品名称 = d.商品名称
+        WHERE d.一级分类 = '积分加钱购'
+          AND o.订单状态 != '已关闭'
+          AND o.订单创建时间 >= %s
+          AND o.订单创建时间 < %s
+        """,
+        (f"{month}-01 00:00:00", next_month_start(month)),
+    )
+    orders = cur.fetchall()
+
+    results = []
+    stats = {"总数": len(orders), "自购": 0, "顾客": 0, "异常": 0, "无法归属": 0}
+
+    for o in orders:
+        order_no = o["订单号"]
+        buyer, buyer_dirty = clean_phone(o["买家手机号"])
+        receiver, receiver_dirty = clean_phone(o["收货人手机号"])
+
+        # 人工干预优先
+        if order_no in override:
+            consultant = override[order_no]
+            results.append(_build_row(o, order_no, consultant, "", "自购",
+                                      HEALTH_MANUAL, "人工干预", 1))
+            stats["自购"] += 1
+            continue
+
+        # 自购判定：买家优先，收货人兜底
+        buyer_roster = roster.get(buyer, [])
+        receiver_roster = roster.get(receiver, [])
+        source = None
+        matched = None
+        if buyer_roster:
+            source = "买家"
+            matched = buyer_roster
+        elif receiver_roster:
+            source = "收货人"
+            matched = receiver_roster
+
+        if matched:
+            conflict = len(matched) > 1 or any(m["是否冲突"] for m in matched)
+            rec = _pick_roster(matched)
+            consultant = rec["姓名"]
+            market = rec["部门"]
+            code = rec["编码"]
+            is_resigned = rec["在职状态"] == "离职"
+
+            if conflict:
+                health, reason = HEALTH_ROSTER_CONFLICT, "花名册冲突"
+            elif is_resigned:
+                health, reason = HEALTH_RESIGNED, "顾问离职"
+            elif source == "收货人":
+                health, reason = HEALTH_RECEIVER_FALLBACK, "收货人手机号兜底"
+            else:
+                health, reason = HEALTH_SELF_UNIQUE, "自购唯一命中"
+
+            # 手机号脏叠加（比上面档位都低，需覆盖）
+            if (buyer_dirty and source == "买家") or (receiver_dirty and source == "收货人"):
+                health, reason = HEALTH_PHONE_DIRTY, "手机号脏"
+
+            results.append(_build_row(o, order_no, consultant, market, "自购",
+                                      health, reason, 0, code))
+            stats["自购"] += 1
+            if health <= HEALTH_THRESHOLD:
+                stats["异常"] += 1
+            continue
+
+        # 顾客判定：小票（买家优先，收货人兜底）
+        buyer_ticket = ticket.get(buyer, [])
+        receiver_ticket = ticket.get(receiver, [])
+        t = buyer_ticket if buyer_ticket else receiver_ticket
+        if t:
+            if len(set(x["顾问"] for x in t)) > 1:
+                t_sorted = sorted(t, key=lambda x: str(x["提单时间"]), reverse=True)
+                rec = t_sorted[0]
+                health, reason = HEALTH_MULTI_RECENT, "多顾问最近一单"
+            else:
+                rec = t[0]
+                health, reason = HEALTH_CUSTOMER_UNIQUE, "顾客小票唯一命中"
+            results.append(_build_row(o, order_no, rec["顾问"], rec["市场"], "顾客",
+                                      health, reason, 0))
+            stats["顾客"] += 1
+            if health <= HEALTH_THRESHOLD:
+                stats["异常"] += 1
+        else:
+            results.append(_build_row(o, order_no, "", "", "",
+                                      HEALTH_UNMATCHED, "无法归属", 0))
+            stats["无法归属"] += 1
+            stats["异常"] += 1
+
+    return results, stats
+
+
+# ---------------------------------------------------------------------------
+# 路由
+# ---------------------------------------------------------------------------
+@bp.route("/analysis/tasks", methods=["GET"])
+def list_tasks():
+    """分析任务清单。"""
+    conn = get_mw_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM analysis ORDER BY id")
+            rows = cur.fetchall()
+        return jsonify({"ok": True, "data": rows})
+    finally:
+        conn.close()
+
+
+@bp.route("/analysis/run", methods=["POST"])
+def run_analysis():
+    """运行一个分析任务。JSON: {task_key, month}"""
+    data = request.get_json(force=True, silent=True) or {}
+    task_key = (data.get("task_key") or "").strip()
+    month = (data.get("month") or "").strip()
+    if not task_key or not month:
+        return jsonify({"ok": False, "msg": "缺少 task_key 或 month"}), 400
+
+    try:
+        datetime.strptime(month, "%Y-%m")
+    except ValueError:
+        return jsonify({"ok": False, "msg": "month 格式应为 YYYY-MM"}), 400
+
+    if task_key != "jfqjg":
+        return jsonify({"ok": False, "msg": f"任务 {task_key} 尚未实现"}), 400
+
+    conn = get_mw_connection()
+    try:
+        with conn.cursor() as cur:
+            # 源数据体检：确认关键表存在
+            for t in ("ods_youzan_order", "dim_goods_dict", "dim_roster", "dim_ticket"):
+                cur.execute(
+                    "SELECT COUNT(*) AS cnt FROM information_schema.tables "
+                    "WHERE table_schema='memberworkbench' AND table_name=%s", (t,))
+                if cur.fetchone()["cnt"] == 0:
+                    return jsonify({"ok": False, "msg": f"源表 {t} 不存在"}), 500
+
+            roster = _load_roster(cur)
+            ticket = _load_ticket(cur)
+            override = _load_override(cur)
+
+            results, stats = _run_jfqjg(cur, month, roster, ticket, override)
+
+            # 写库：先删同任务同月旧结果，再插入
+            cur.execute(
+                "DELETE FROM ads_analysis_result WHERE 任务ID=%s AND 所属月=%s",
+                (task_key, month))
+            for r in results:
+                cur.execute(
+                    "INSERT INTO ads_analysis_result "
+                    "(任务ID, 所属月, 健康值, 健康值原因, 是否人工干预, 订单号, 健康顾问, "
+                    " 归属市场, 购买属性, 买家姓名, 人员编码, 买家手机号, 商品数量, "
+                    " 订单创建时间, 订单成交金额, 商品名称, 订单抵用积分数) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                    (task_key, month, r["健康值"], r["健康值原因"], r["是否人工干预"],
+                     r["订单号"], r["健康顾问"], r["归属市场"], r["购买属性"],
+                     r["买家姓名"], r["人员编码"], r["买家手机号"], r["商品数量"],
+                     r["订单创建时间"], r["订单成交金额"], r["商品名称"],
+                     r["订单抵用积分数"]))
+
+            # 同步写 dws_order_matched（订单号唯一，upsert）
+            for r in results:
+                cur.execute(
+                    "INSERT INTO dws_order_matched "
+                    "(订单号, 健康顾问, 归属市场, 购买属性, 健康值, 健康值原因, 是否人工干预) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s) "
+                    "ON DUPLICATE KEY UPDATE "
+                    "健康顾问=VALUES(健康顾问), 归属市场=VALUES(归属市场), "
+                    "购买属性=VALUES(购买属性), 健康值=VALUES(健康值), "
+                    "健康值原因=VALUES(健康值原因), 是否人工干预=VALUES(是否人工干预)",
+                    (r["订单号"], r["健康顾问"], r["归属市场"], r["购买属性"],
+                     r["健康值"], r["健康值原因"], r["是否人工干预"]))
+
+            # 更新最后运行时间
+            cur.execute(
+                "UPDATE analysis SET 最后运行时间=NOW() WHERE 任务键=%s", (task_key,))
+
+        conn.commit()
+        return jsonify({"ok": True, "data": {"stats": stats, "rows": len(results)}})
+    except Exception as e:
+        conn.rollback()
+        return jsonify({"ok": False, "msg": str(e)}), 500
+    finally:
+        conn.close()
+
+
+@bp.route("/analysis/result", methods=["GET"])
+def get_result():
+    """查询某任务某月结果。query: task_key, month"""
+    task_key = (request.args.get("task_key") or "").strip()
+    month = (request.args.get("month") or "").strip()
+    if not task_key or not month:
+        return jsonify({"ok": False, "msg": "缺少 task_key 或 month"}), 400
+
+    conn = get_mw_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM ads_analysis_result "
+                "WHERE 任务ID=%s AND 所属月=%s ORDER BY 健康值 DESC, 订单号",
+                (task_key, month))
+            rows = cur.fetchall()
+        return jsonify({"ok": True, "data": rows, "total": len(rows)})
+    finally:
+        conn.close()
+
+
+@bp.route("/analysis/override", methods=["POST"])
+def manual_override():
+    """人工改订单顾问关系。JSON: {order_no, new_consultant, operator}
+
+    写 log_manual_override（留痕），更新 dws_order_matched 和
+    ads_analysis_result 里该订单的顾问 + 健康值=100 + 是否人工干预=1。
+    """
+    data = request.get_json(force=True, silent=True) or {}
+    order_no = (data.get("order_no") or "").strip()
+    new_consultant = (data.get("new_consultant") or "").strip()
+    operator = (data.get("operator") or "").strip() or "管理员"
+    if not order_no or not new_consultant:
+        return jsonify({"ok": False, "msg": "缺少 order_no 或 new_consultant"}), 400
+
+    conn = get_mw_connection()
+    try:
+        with conn.cursor() as cur:
+            # 查原顾问（留痕）；若该订单尚无匹配记录（首次干预），从 ads 取
+            cur.execute(
+                "SELECT 健康顾问 FROM dws_order_matched WHERE 订单号=%s", (order_no,))
+            row = cur.fetchone()
+            old_consultant = row["健康顾问"] if row else ""
+
+            # 记录干预（同订单覆盖留痕：靠 id 自增 + created_at 天然保留历史行）
+            cur.execute(
+                "INSERT INTO log_manual_override (订单号, 原顾问, 新顾问, 操作人) "
+                "VALUES (%s,%s,%s,%s)",
+                (order_no, old_consultant, new_consultant, operator))
+
+            # 更新 dws_order_matched；若无则插一条（订单号唯一）
+            cur.execute(
+                "INSERT INTO dws_order_matched "
+                "(订单号, 健康顾问, 归属市场, 购买属性, 健康值, 健康值原因, 是否人工干预) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s) "
+                "ON DUPLICATE KEY UPDATE "
+                "健康顾问=VALUES(健康顾问), 健康值=VALUES(健康值), "
+                "健康值原因=VALUES(健康值原因), 是否人工干预=VALUES(是否人工干预)",
+                (order_no, new_consultant, "", "", 100, "人工干预", 1))
+
+            # 更新 ads_analysis_result
+            cur.execute(
+                "UPDATE ads_analysis_result SET 健康顾问=%s, 健康值=100, "
+                "健康值原因='人工干预', 是否人工干预=1 WHERE 订单号=%s",
+                (new_consultant, order_no))
+        conn.commit()
+        return jsonify({"ok": True, "data": {
+            "order_no": order_no, "old_consultant": old_consultant,
+            "new_consultant": new_consultant}})
+    except Exception as e:
+        conn.rollback()
+        return jsonify({"ok": False, "msg": str(e)}), 500
+    finally:
+        conn.close()
+
+
+@bp.route("/analysis/sync-status", methods=["GET"])
+def sync_status():
+    """取 log_sync 最近各维度同步时间，用于界面显示数据源新鲜度。"""
+    conn = get_mw_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT 维度类型, 文件名, 文件修改时间, 行数, 状态, created_at "
+                "FROM log_sync ORDER BY id DESC LIMIT 20")
+            rows = cur.fetchall()
+        return jsonify({"ok": True, "data": rows})
+    finally:
+        conn.close()
+
+
+@bp.route("/analysis/download", methods=["GET"])
+def download_result():
+    """下载某任务某月明细总表（CSV，10 列固定顺序 + 脱敏）。"""
+    task_key = (request.args.get("task_key") or "").strip()
+    month = (request.args.get("month") or "").strip()
+    if not task_key or not month:
+        return jsonify({"ok": False, "msg": "缺少 task_key 或 month"}), 400
+
+    conn = get_mw_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT * FROM ads_analysis_result "
+                "WHERE 任务ID=%s AND 所属月=%s ORDER BY 健康顾问, 订单号",
+                (task_key, month))
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+
+    # 映射到 10 列产出（列名对齐）
+    col_map = {
+        "健康顾问": "健康顾问", "归属市场": "归属市场", "订单号": "订单号",
+        "商品名称": "商品名称", "订单创建时间": "订单创建时间",
+        "买家姓名": "买家姓名", "买家手机号": "买家手机号",
+        "订单抵用积分数": "订单抵用积分数",
+        "商品实际成交金额": "订单成交金额",
+        "购买属性": "购买属性",
+    }
+    buf = io.StringIO()
+    buf.write(",".join(OUTPUT_COLUMNS) + "\n")
+    for r in rows:
+        vals = []
+        for c in OUTPUT_COLUMNS:
+            src = col_map[c]
+            v = r.get(src)
+            if c == "订单创建时间" and v:
+                v = str(v)
+            vals.append(str(v if v is not None else ""))
+        # 简单 CSV 转义（字段含逗号/引号）
+        buf.write(",".join(
+            '"' + v.replace('"', '""') + '"' if ("," in v or '"' in v or "\n" in v) else v
+            for v in vals) + "\n")
+
+    output = buf.getvalue()
+    buf.close()
+    return send_file(
+        io.BytesIO(output.encode("utf-8-sig")),
+        mimetype="text/csv",
+        as_attachment=True,
+        download_name=f"{task_key}_{month}_明细.csv",
+    )
+

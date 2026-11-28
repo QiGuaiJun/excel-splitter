@@ -51,6 +51,8 @@
                   initFn: null, initName: "CA_init",     showStepNav: false },
     desensitize:{ crumb: "数据链路", title: "全表脱敏",       navId: "navDesensitize",
                   initFn: null, initName: "DES_init",    showStepNav: false },
+    analysis:   { crumb: "分析",     title: "分析清单",       navId: "navAnalysis",
+                  initFn: null, initName: "AN_init",     showStepNav: false },
   };
 
   window.goModule = function(mod){
