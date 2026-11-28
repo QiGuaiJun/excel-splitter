@@ -141,7 +141,12 @@ def _pick_roster(matched):
 
 def _build_row(o, order_no, consultant, market, purchase, health, reason,
                manual, code=""):
-    """构造 ads_analysis_result 一行（dict）。"""
+    """构造 ads_analysis_result 一行（dict）。
+
+    ADS 层不脱敏：手机号存清洗后的完整值、金额存原始值；
+    脱敏在「数据分发」步骤才做。
+    """
+    buyer_phone, _ = clean_phone(o["买家手机号"])
     return {
         "订单号": order_no,
         "健康顾问": consultant,
@@ -152,10 +157,10 @@ def _build_row(o, order_no, consultant, market, purchase, health, reason,
         "是否人工干预": manual,
         "买家姓名": o["买家姓名"] or "",
         "人员编码": code,
-        "买家手机号": mask_phone(o["买家手机号"]),
+        "买家手机号": buyer_phone,
         "商品数量": o["商品数量"] or "",
         "订单创建时间": o["订单创建时间"],
-        "订单成交金额": trim_amount(o["商品实际成交金额"]),
+        "订单成交金额": o["商品实际成交金额"],
         "商品名称": o["商品名称"] or "",
         "订单抵用积分数": o["订单抵用积分数"] or 0,
     }
@@ -165,12 +170,19 @@ def _build_row(o, order_no, consultant, market, purchase, health, reason,
 # 分析：积分加钱购
 # ---------------------------------------------------------------------------
 def _run_jfqjg(cur, month, roster, ticket, override):
-    """积分加钱购：过滤→清洗→匹配→打分，返回结果行列表 + 统计。"""
+    """积分加钱购：过滤→清洗→匹配→打分。
+
+    返回 (results, stats, dwd_rows)：
+    - results：ADS 层结果行（不脱敏）
+    - stats：统计
+    - dwd_rows：DWD 层（过滤后 + 手机号清洗）的行，逐条写 dwd_order_cleaned
+    """
     cur.execute(
         """
         SELECT o.订单号, o.商品名称, o.订单状态, o.订单创建时间,
-               o.买家姓名, o.买家手机号, o.收货人手机号,
-               o.订单抵用积分数, o.商品实际成交金额, o.商品数量
+               o.买家姓名, o.买家手机号, o.收货人提货人, o.收货人手机号,
+               o.订单抵用积分数, o.商品实际成交金额, o.商品数量,
+               d.一级分类
         FROM ods_youzan_order o
         JOIN dim_goods_dict d ON o.商品名称 = d.商品名称
         WHERE d.一级分类 = '积分加钱购'
@@ -183,12 +195,30 @@ def _run_jfqjg(cur, month, roster, ticket, override):
     orders = cur.fetchall()
 
     results = []
+    dwd_rows = []
     stats = {"总数": len(orders), "自购": 0, "顾客": 0, "异常": 0, "无法归属": 0}
 
     for o in orders:
         order_no = o["订单号"]
         buyer, buyer_dirty = clean_phone(o["买家手机号"])
         receiver, receiver_dirty = clean_phone(o["收货人手机号"])
+        phone_dirty = buyer_dirty or receiver_dirty
+
+        # DWD 层：过滤后的订单 + 清洗后的手机号（不脱敏，脱敏留给分发）
+        dwd_rows.append({
+            "订单号": order_no,
+            "商品名称": o["商品名称"] or "",
+            "订单状态": o["订单状态"],
+            "订单创建时间": o["订单创建时间"],
+            "买家姓名": o["买家姓名"] or "",
+            "买家手机号": buyer,
+            "收货人提货人": o["收货人提货人"] or "",
+            "收货人手机号": receiver,
+            "订单抵用积分数": o["订单抵用积分数"] or 0,
+            "商品实际成交金额": o["商品实际成交金额"],
+            "一级分类": o["一级分类"],
+            "手机号是否脏": 1 if phone_dirty else 0,
+        })
 
         # 人工干预优先
         if order_no in override:
@@ -261,7 +291,7 @@ def _run_jfqjg(cur, month, roster, ticket, override):
             stats["无法归属"] += 1
             stats["异常"] += 1
 
-    return results, stats
+    return results, stats, dwd_rows
 
 
 # ---------------------------------------------------------------------------
@@ -312,7 +342,24 @@ def run_analysis():
             ticket = _load_ticket(cur)
             override = _load_override(cur)
 
-            results, stats = _run_jfqjg(cur, month, roster, ticket, override)
+            results, stats, dwd_rows = _run_jfqjg(cur, month, roster, ticket, override)
+
+            # DWD 层：先删同月旧数据，再写清洗后明细
+            cur.execute(
+                "DELETE FROM dwd_order_cleaned "
+                "WHERE 订单创建时间 >= %s AND 订单创建时间 < %s",
+                (f"{month}-01 00:00:00", next_month_start(month)))
+            for d in dwd_rows:
+                cur.execute(
+                    "INSERT INTO dwd_order_cleaned "
+                    "(订单号, 商品名称, 订单状态, 订单创建时间, 买家姓名, 买家手机号, "
+                    " 收货人提货人, 收货人手机号, 订单抵用积分数, 商品实际成交金额, "
+                    " 一级分类, 手机号是否脏) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                    (d["订单号"], d["商品名称"], d["订单状态"], d["订单创建时间"],
+                     d["买家姓名"], d["买家手机号"], d["收货人提货人"],
+                     d["收货人手机号"], d["订单抵用积分数"],
+                     d["商品实际成交金额"], d["一级分类"], d["手机号是否脏"]))
 
             # 写库：先删同任务同月旧结果，再插入
             cur.execute(
@@ -524,7 +571,11 @@ def download_result():
         for c in OUTPUT_COLUMNS:
             src = col_map[c]
             v = r.get(src)
-            if c == "订单创建时间" and v:
+            if c == "买家手机号":
+                v = mask_phone(v)          # 下载时脱敏（ADS 存的是完整号）
+            elif c == "商品实际成交金额":
+                v = trim_amount(v)         # 下载时去尾零（ADS 存的是原始值）
+            elif c == "订单创建时间" and v:
                 v = str(v)
             vals.append(str(v if v is not None else ""))
         # 简单 CSV 转义（字段含逗号/引号）

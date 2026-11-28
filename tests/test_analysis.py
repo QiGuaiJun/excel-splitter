@@ -103,6 +103,15 @@ class TestBuildRow:
                          HEALTH_MANUAL, "人工干预", 1, code="P001")
         assert row["健康顾问"] == "李四"
         assert row["是否人工干预"] == 1
-        assert row["买家手机号"] == "138****5678"
-        assert row["订单成交金额"] == "9.9"
+        # ADS 层不脱敏：手机号存完整、金额存原始值
+        assert row["买家手机号"] == "13812345678"
+        assert row["订单成交金额"] == "9.90"
         assert row["人员编码"] == "P001"
+
+    def test_phone_with_tab_cleaned_but_not_masked(self):
+        o = self._order()
+        o["买家手机号"] = "\t13812345678"
+        row = _build_row(o, "E1", "李四", "", "自购",
+                         HEALTH_MANUAL, "人工干预", 1)
+        # 去制表符，但不脱敏
+        assert row["买家手机号"] == "13812345678"
