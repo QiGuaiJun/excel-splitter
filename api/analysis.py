@@ -111,17 +111,38 @@ HEALTH_UNMATCHED = 60        # 无法归属（异常）
 HEALTH_THRESHOLD = 70        # ≤70 标异常
 
 
+def merge_health(flags):
+    """把多个已成立的降级条件合并成 (健康值, 原因)。
+
+    flags 是 [(分数, 原因文字), ...]。规则（用户 m00549 + 本次问题2修复）：
+    - 多个条件同时成立时取**最低分**（最严重的一档），不是先命中先算；
+    - 原因**全部保留**并用 `+` 连接，让用户看到完整冲突原因
+      （用户原话：「提醒的时候还要加上冲突的原因」）。
+    """
+    if not flags:
+        return HEALTH_SELF_UNIQUE, "自购唯一命中"
+    ordered = sorted(flags, key=lambda x: x[0])
+    return ordered[0][0], "+".join(label for _, label in ordered)
+
+
 # ---------------------------------------------------------------------------
 # 数据读取（一次拉进内存）
 # ---------------------------------------------------------------------------
 def _load_roster(cur):
-    """dim_roster -> {手机号: [记录...]}，只收 11 位干净手机号。"""
+    """dim_roster -> ({手机号: [记录...]}, {姓名: 在职状态})，只收 11 位干净手机号。"""
     roster = defaultdict(list)
+    status_by_name = {}
     cur.execute(
         "SELECT 手机号码, 员工姓名, 所在部门, 岗位编码, 岗位角色, 在职状态, 是否冲突 "
         "FROM dim_roster"
     )
     for r in cur.fetchall():
+        name = (r["员工姓名"] or "").strip()
+        if name:
+            st = (r["在职状态"] or "").strip()
+            # 同一个人有多条时，只要有一条"在职"就算在职
+            if status_by_name.get(name) != "在职":
+                status_by_name[name] = st
         p, dirty = clean_phone(r["手机号码"])
         if dirty:
             continue
@@ -130,7 +151,7 @@ def _load_roster(cur):
             "编码": r["岗位编码"], "角色": r["岗位角色"],
             "在职状态": r["在职状态"], "是否冲突": int(r["是否冲突"] or 0),
         })
-    return roster
+    return roster, status_by_name
 
 
 def _load_ticket(cur):
@@ -151,13 +172,28 @@ def _load_ticket(cur):
 
 
 def _load_override(cur):
-    """log_manual_override -> {订单号: 新顾问}。"""
+    """log_manual_override -> {订单号: {顾问, 市场, 属性}}（同订单多条取最后一条）。
+
+    人工干预只锁"订单号→顾问"这一对（m00545 用户定死），但为了重跑时不丢失
+    归属市场 / 购买属性，这里把改前上下文一并带上（改前市场为空的旧记录，
+    回落到 dws_order_matched 里已有的市场）。
+    """
     cur.execute(
-        "SELECT 订单号, 新顾问 FROM log_manual_override ORDER BY id"
+        "SELECT o.订单号, o.新顾问, o.改前市场, o.改前购买属性, "
+        "       m.归属市场 AS 现市场, m.购买属性 AS 现属性 "
+        "FROM log_manual_override o "
+        "LEFT JOIN dws_order_matched m ON m.订单号 = o.订单号 "
+        "ORDER BY o.id"
     )
     ov = {}
     for r in cur.fetchall():
-        ov[r["订单号"]] = r["新顾问"]
+        market = (r["改前市场"] or "").strip() or (r["现市场"] or "").strip()
+        purchase = (r["改前购买属性"] or "").strip() or (r["现属性"] or "").strip()
+        ov[r["订单号"]] = {
+            "顾问": r["新顾问"] or "",
+            "市场": market,
+            "属性": purchase,
+        }
     return ov
 
 
@@ -199,15 +235,18 @@ def _build_row(o, order_no, consultant, market, purchase, health, reason,
 # ---------------------------------------------------------------------------
 # 分析：积分加钱购
 # ---------------------------------------------------------------------------
-def _run_jfqjg(cur, range_arg, roster, ticket, override):
+def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None):
     """积分加钱购：过滤→清洗→匹配→打分。
 
     range_arg 为时间范围字符串（"YYYY-MM" 或 "YYYY-MM~YYYY-MM"）。
+    status_by_name 用于小票命中后判断顾问是否已离职（{姓名: 在职状态}）。
     返回 (results, stats, dwd_rows)：
     - results：ADS 层结果行（不脱敏）
     - stats：统计
     - dwd_rows：DWD 层（过滤后 + 手机号清洗）的行，逐条写 dwd_order_cleaned
     """
+    status_by_name = status_by_name or {}
+
     start, end_exclusive, label = parse_range(range_arg)
     cur.execute(
         """
@@ -226,9 +265,25 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override):
     )
     orders = cur.fetchall()
 
+    # 问题3：字典里查不到商品名 → 这些订单会被 JOIN 静默丢弃。
+    # 单独统计出来，写进运行历史，避免"漏单无感知"。
+    cur.execute(
+        """
+        SELECT COUNT(*) AS cnt FROM ods_youzan_order o
+        LEFT JOIN dim_goods_dict d ON o.商品名称 = d.商品名称
+        WHERE d.商品名称 IS NULL
+          AND o.订单状态 != '已关闭'
+          AND o.订单创建时间 >= %s
+          AND o.订单创建时间 < %s
+        """,
+        (start, end_exclusive),
+    )
+    unmatched_goods = int(cur.fetchone()["cnt"] or 0)
+
     results = []
     dwd_rows = []
-    stats = {"总数": len(orders), "自购": 0, "顾客": 0, "异常": 0, "无法归属": 0}
+    stats = {"总数": len(orders), "自购": 0, "顾客": 0, "异常": 0,
+             "无法归属": 0, "商品未识别": unmatched_goods}
 
     for o in orders:
         order_no = o["订单号"]
@@ -252,12 +307,15 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override):
             "手机号是否脏": 1 if phone_dirty else 0,
         })
 
-        # 人工干预优先
+        # 人工干预优先（问题1修复：保留改前的归属市场 / 购买属性，不再清空）
         if order_no in override:
-            consultant = override[order_no]
-            results.append(_build_row(o, order_no, consultant, "", "自购",
+            ov = override[order_no]
+            consultant = ov["顾问"]
+            market = ov["市场"]
+            purchase = ov["属性"] or "自购"
+            results.append(_build_row(o, order_no, consultant, market, purchase,
                                       HEALTH_MANUAL, "人工干预", 1))
-            stats["自购"] += 1
+            stats["自购" if purchase == "自购" else "顾客"] += 1
             continue
 
         # 自购判定：买家优先，收货人兜底
@@ -280,18 +338,23 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override):
             code = rec["编码"]
             is_resigned = rec["在职状态"] == "离职"
 
+            # 问题2修复：多种降级条件同时成立时取最低分（最严重），
+            # 原因全部合并保留（用户要求「提醒时要加冲突原因」）。
+            # 旧逻辑是 if/elif 只取一个，"既离职又冲突"会被冲突(70)盖住离职(60)。
+            flags = []
             if conflict:
-                health, reason = HEALTH_ROSTER_CONFLICT, "花名册冲突"
-            elif is_resigned:
-                health, reason = HEALTH_RESIGNED, "顾问离职"
-            elif source == "收货人":
-                health, reason = HEALTH_RECEIVER_FALLBACK, "收货人手机号兜底"
+                flags.append((HEALTH_ROSTER_CONFLICT, "花名册冲突"))
+            if is_resigned:
+                flags.append((HEALTH_RESIGNED, "顾问离职"))
+            if source == "收货人":
+                flags.append((HEALTH_RECEIVER_FALLBACK, "收货人手机号兜底"))
             else:
-                health, reason = HEALTH_SELF_UNIQUE, "自购唯一命中"
-
-            # 手机号脏叠加（比上面档位都低，需覆盖）
+                flags.append((HEALTH_SELF_UNIQUE, "自购唯一命中"))
+            # 手机号脏：命中所用那一侧的手机号本身不干净
             if (buyer_dirty and source == "买家") or (receiver_dirty and source == "收货人"):
-                health, reason = HEALTH_PHONE_DIRTY, "手机号脏"
+                flags.append((HEALTH_PHONE_DIRTY, "手机号脏"))
+
+            health, reason = merge_health(flags)
 
             results.append(_build_row(o, order_no, consultant, market, "自购",
                                       health, reason, 0, code))
@@ -308,10 +371,16 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override):
             if len(set(x["顾问"] for x in t)) > 1:
                 t_sorted = sorted(t, key=lambda x: str(x["提单时间"]), reverse=True)
                 rec = t_sorted[0]
-                health, reason = HEALTH_MULTI_RECENT, "多顾问最近一单"
+                flags = [(HEALTH_MULTI_RECENT, "多顾问最近一单")]
             else:
                 rec = t[0]
-                health, reason = HEALTH_CUSTOMER_UNIQUE, "顾客小票唯一命中"
+                flags = [(HEALTH_CUSTOMER_UNIQUE, "顾客小票唯一命中")]
+            # 问题2延伸：小票命中的顾问若已离职，也要降级提示（之前完全没判）
+            if (status_by_name.get((rec["顾问"] or "").strip()) == "离职"):
+                flags.append((HEALTH_RESIGNED, "顾问离职"))
+            if (not buyer_ticket) and receiver_dirty:
+                flags.append((HEALTH_PHONE_DIRTY, "手机号脏"))
+            health, reason = merge_health(flags)
             results.append(_build_row(o, order_no, rec["顾问"], rec["市场"], "顾客",
                                       health, reason, 0))
             stats["顾客"] += 1
@@ -370,11 +439,12 @@ def run_analysis():
                 if cur.fetchone()["cnt"] == 0:
                     return jsonify({"ok": False, "msg": f"源表 {t} 不存在"}), 500
 
-            roster = _load_roster(cur)
+            roster, status_by_name = _load_roster(cur)
             ticket = _load_ticket(cur)
             override = _load_override(cur)
 
-            results, stats, dwd_rows = _run_jfqjg(cur, month, roster, ticket, override)
+            results, stats, dwd_rows = _run_jfqjg(
+                cur, month, roster, ticket, override, status_by_name)
 
             # DWD 层：先删同区间旧数据，再写清洗后明细
             cur.execute(
@@ -430,11 +500,11 @@ def run_analysis():
             # 写运行历史
             cur.execute(
                 "INSERT INTO analysis_run_log "
-                "(任务ID, 时间区间, 订单总数, 自购, 顾客, 异常, 无法归属, 状态) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,'成功')",
+                "(任务ID, 时间区间, 订单总数, 自购, 顾客, 异常, 无法归属, 商品未识别, 状态) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'成功')",
                 (task_key, label, stats.get("总数", 0), stats.get("自购", 0),
                  stats.get("顾客", 0), stats.get("异常", 0),
-                 stats.get("无法归属", 0)))
+                 stats.get("无法归属", 0), stats.get("商品未识别", 0)))
 
         conn.commit()
         return jsonify({"ok": True, "data": {"stats": stats, "rows": len(results)}})
@@ -483,19 +553,35 @@ def manual_override():
     conn = get_mw_connection()
     try:
         with conn.cursor() as cur:
-            # 查原顾问（留痕）；若该订单尚无匹配记录（首次干预），从 ads 取
+            # 查原顾问 + 原市场 + 原购买属性（留痕，并供重跑时还原）
             cur.execute(
-                "SELECT 健康顾问 FROM dws_order_matched WHERE 订单号=%s", (order_no,))
+                "SELECT 健康顾问, 归属市场, 购买属性 FROM dws_order_matched WHERE 订单号=%s",
+                (order_no,))
             row = cur.fetchone()
-            old_consultant = row["健康顾问"] if row else ""
+            if row:
+                old_consultant = row["健康顾问"] or ""
+                old_market = row["归属市场"] or ""
+                old_purchase = row["购买属性"] or ""
+            else:
+                # dws 里还没有（首次干预），回落到 ads 结果
+                cur.execute(
+                    "SELECT 健康顾问, 归属市场, 购买属性 FROM ads_analysis_result "
+                    "WHERE 订单号=%s ORDER BY id DESC LIMIT 1", (order_no,))
+                row2 = cur.fetchone()
+                old_consultant = (row2["健康顾问"] or "") if row2 else ""
+                old_market = (row2["归属市场"] or "") if row2 else ""
+                old_purchase = (row2["购买属性"] or "") if row2 else ""
 
             # 记录干预（同订单覆盖留痕：靠 id 自增 + created_at 天然保留历史行）
             cur.execute(
-                "INSERT INTO log_manual_override (订单号, 原顾问, 新顾问, 操作人) "
-                "VALUES (%s,%s,%s,%s)",
-                (order_no, old_consultant, new_consultant, operator))
+                "INSERT INTO log_manual_override "
+                "(订单号, 原顾问, 改前市场, 改前购买属性, 新顾问, 操作人) "
+                "VALUES (%s,%s,%s,%s,%s,%s)",
+                (order_no, old_consultant, old_market, old_purchase,
+                 new_consultant, operator))
 
             # 更新 dws_order_matched；若无则插一条（订单号唯一）
+            # 保留原市场/购买属性（问题1修复：不再写成空串）
             cur.execute(
                 "INSERT INTO dws_order_matched "
                 "(订单号, 健康顾问, 归属市场, 购买属性, 健康值, 健康值原因, 是否人工干预) "
@@ -503,9 +589,10 @@ def manual_override():
                 "ON DUPLICATE KEY UPDATE "
                 "健康顾问=VALUES(健康顾问), 健康值=VALUES(健康值), "
                 "健康值原因=VALUES(健康值原因), 是否人工干预=VALUES(是否人工干预)",
-                (order_no, new_consultant, "", "", 100, "人工干预", 1))
+                (order_no, new_consultant, old_market, old_purchase,
+                 100, "人工干预", 1))
 
-            # 更新 ads_analysis_result
+            # 更新 ads_analysis_result（只改顾问与健康值，市场/属性保持原样）
             cur.execute(
                 "UPDATE ads_analysis_result SET 健康顾问=%s, 健康值=100, "
                 "健康值原因='人工干预', 是否人工干预=1 WHERE 订单号=%s",

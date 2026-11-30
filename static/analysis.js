@@ -198,6 +198,9 @@
         <div class="an-stat"><div class="n">${stats.顾客??0}</div><div class="l">顾客</div></div>
         <div class="an-stat warn"><div class="n">${stats.异常??0}</div><div class="l">异常（≤70分）</div></div>
         <div class="an-stat err"><div class="n">${stats.无法归属??0}</div><div class="l">无法归属</div></div>
+        ${Number(stats.商品未识别||0) > 0
+          ? `<div class="an-stat err" title="这些订单的商品名在商品字典里查不到，无法判断是否属于本分析，已跳过"><div class="n">${stats.商品未识别}</div><div class="l">商品未识别</div></div>`
+          : ``}
       </div>`;
 
     // 异常清单

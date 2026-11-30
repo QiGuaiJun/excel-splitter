@@ -56,6 +56,10 @@
       return;
     }
     el.innerHTML = LOG.list.map(log => {
+      const unr = Number(log.商品未识别 || 0);
+      const unrHtml = unr > 0
+        ? `<div class="log-duration" title="商品名在字典里查不到，已静默跳过">${unr} 未识别</div>`
+        : `<div class="log-duration">—</div>`;
       return `
         <div class="log-row">
           <div class="log-time">${fmtTime(log.created_at)}</div>
@@ -64,6 +68,7 @@
           <div class="log-status"><span class="status-ok">${esc(log.状态 || "成功")}</span></div>
           <div class="log-rows">${log.订单总数 || 0} 单</div>
           <div class="log-duration">${log.异常 || 0} 异常</div>
+          ${unrHtml}
         </div>`;
     }).join("");
   }

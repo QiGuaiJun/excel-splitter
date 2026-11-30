@@ -73,7 +73,7 @@
 /* 列宽可收缩：容器变窄时优先压缩内容列，不再把表头文字挤成竖排 */
 .log-header {
   display: grid;
-  grid-template-columns: minmax(112px, 140px) minmax(0, 1fr) 84px 66px 62px 66px;
+  grid-template-columns: minmax(112px, 140px) minmax(0, 1fr) 84px 66px 62px 66px 66px;
   gap: 12px;
   padding: 12px 16px;
   background: #f7faf9;
@@ -90,7 +90,7 @@
 }
 .log-row {
   display: grid;
-  grid-template-columns: minmax(112px, 140px) minmax(0, 1fr) 84px 66px 62px 66px;
+  grid-template-columns: minmax(112px, 140px) minmax(0, 1fr) 84px 66px 62px 66px 66px;
   gap: 12px;
   padding: 12px 16px;
   border-bottom: 1px solid #f0f4f3;

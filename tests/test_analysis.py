@@ -14,11 +14,18 @@
 import pytest
 
 from api.analysis import (
+    HEALTH_CUSTOMER_UNIQUE,
     HEALTH_MANUAL,
+    HEALTH_PHONE_DIRTY,
+    HEALTH_RECEIVER_FALLBACK,
+    HEALTH_RESIGNED,
+    HEALTH_ROSTER_CONFLICT,
+    HEALTH_SELF_UNIQUE,
     _build_row,
     _pick_roster,
     clean_phone,
     mask_phone,
+    merge_health,
     next_month_start,
     parse_range,
     trim_amount,
@@ -134,3 +141,46 @@ class TestBuildRow:
                          HEALTH_MANUAL, "人工干预", 1)
         # 去制表符，但不脱敏
         assert row["买家手机号"] == "13812345678"
+
+    def test_manual_row_keeps_market_and_purchase(self):
+        """问题1回归：人工干预行必须保留归属市场 / 购买属性，不能写成空串。"""
+        row = _build_row(self._order(), "E1", "李四", "湖州商务商超", "顾客",
+                         HEALTH_MANUAL, "人工干预", 1)
+        assert row["归属市场"] == "湖州商务商超"
+        assert row["购买属性"] == "顾客"
+
+
+class TestMergeHealth:
+    """问题2回归：多个降级条件同时成立时取最低分，原因全部保留。"""
+
+    def test_single_flag(self):
+        assert merge_health([(HEALTH_SELF_UNIQUE, "自购唯一命中")]) == (
+            HEALTH_SELF_UNIQUE, "自购唯一命中")
+
+    def test_conflict_and_resigned_takes_lower(self):
+        """既离职又冲突 → 取离职的 60，不是冲突的 70。"""
+        health, reason = merge_health([
+            (HEALTH_ROSTER_CONFLICT, "花名册冲突"),
+            (HEALTH_RESIGNED, "顾问离职"),
+        ])
+        assert health == HEALTH_RESIGNED == 60
+        assert "花名册冲突" in reason and "顾问离职" in reason
+
+    def test_three_flags_all_reasons_kept(self):
+        health, reason = merge_health([
+            (HEALTH_RECEIVER_FALLBACK, "收货人手机号兜底"),
+            (HEALTH_ROSTER_CONFLICT, "花名册冲突"),
+            (HEALTH_RESIGNED, "顾问离职"),
+        ])
+        assert health == 60
+        assert reason.count("+") == 2
+
+    def test_phone_dirty_lowest(self):
+        health, _ = merge_health([
+            (HEALTH_CUSTOMER_UNIQUE, "顾客小票唯一命中"),
+            (HEALTH_PHONE_DIRTY, "手机号脏"),
+        ])
+        assert health == HEALTH_PHONE_DIRTY == 65
+
+    def test_empty_defaults_to_self_unique(self):
+        assert merge_health([]) == (HEALTH_SELF_UNIQUE, "自购唯一命中")
