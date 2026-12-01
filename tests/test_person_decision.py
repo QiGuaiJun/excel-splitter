@@ -46,6 +46,17 @@ class FakeCursor:
             self._queue = list(self._last)
             return
 
+        if s.startswith("SELECT id, 归属市场, 所在部门 FROM dim_person WHERE 员工姓名"):
+            for pid, row in self.people.items():
+                if row.get("员工姓名") == p[0]:
+                    self._last.append({
+                        "id": pid,
+                        "归属市场": row.get("归属市场", ""),
+                        "所在部门": row.get("所在部门", ""),
+                    })
+            self._queue = list(self._last)
+            return
+
         if s.startswith("SELECT id FROM dim_person WHERE 员工姓名"):
             for pid, row in self.people.items():
                 if row.get("员工姓名") == p[0]:
@@ -123,6 +134,24 @@ class WriteCursor(FakeCursor):
         if s.startswith("INSERT INTO dim_person_phone"):
             self.phones.append((p[0], p[1]))
             self._last, self._queue = [], []
+            return
+        if s.startswith("UPDATE dim_person SET 员工姓名"):
+            new, pid = p
+            if pid in self.people:
+                self.people[pid]["员工姓名"] = new
+            self._last, self._queue = [], []
+            self.rowcount = 1
+            return
+        if s.startswith("UPDATE dim_person_conflict SET 待裁决=0"):
+            n = 0
+            for c in self.conflicts:
+                if (c.get("待裁决") == 1 and c.get("冲突类型") == "同号不同名"
+                        and c.get("涉及手机号") == p[-1]):
+                    c["待裁决"] = 0
+                    c["裁决结果"] = p[0]
+                    n += 1
+            self._last, self._queue = [], []
+            self.rowcount = n
             return
         if s.startswith("UPDATE dim_person SET 在职状态"):
             new, pid = p
@@ -237,3 +266,67 @@ class TestApplyDecisions:
         stat = apply_decisions(cur, [D(规则类型="同名人合并", 识别姓名="独苗")])
         assert stat["同名人合并"] == 0
         assert stat["跳过"] == 1
+
+
+class TestSamePhoneMerge:
+    """「同号不同名 + 为同一人」= 必须是合并成人，而不是只把号码挪过去。
+
+    只挪号会留下一具没有号码的空壳（实测：方建文1 存活、方建文 消失）。
+    """
+
+    def test_merges_two_names_into_one(self):
+        cur = WriteCursor(
+            [
+                {"id": 1, "员工姓名": "方建文", "在职状态": "离职"},
+                {"id": 2, "员工姓名": "方建文1", "在职状态": "在职"},
+            ],
+            [(2, "13857592833")],
+        )
+        stat = apply_decisions(cur, [
+            D(规则类型="同号合并", 识别姓名="方建文", 关联姓名="方建文1",
+              识别手机号="13857592833", 目标值="方建文"),
+        ])
+        assert stat["同号合并"] == 1
+        assert 2 in cur.people and 1 not in cur.people
+        # 保留行必须按用户点名的名字改名，不能留下「方建文1」
+        assert cur.people[2]["员工姓名"] == "方建文"
+        assert len([1 for pid, _ in cur.phones if pid == 2]) == 1
+
+    def test_single_side_renames_without_merging(self):
+        """另一方只在辅助表、没进主档 —— 只改名，不合并，也不留空壳。"""
+        cur = WriteCursor(
+            [{"id": 4904, "员工姓名": "森山铁皮枫斗国草馆", "在职状态": "在职"}],
+            [(4904, "18373030898")],
+        )
+        stat = apply_decisions(cur, [
+            D(规则类型="同号合并", 识别姓名="森山铁皮枫斗国草馆",
+              关联姓名="江红艳", 识别手机号="18373030898", 目标值="江红艳"),
+        ])
+        assert stat["改名"] == 1
+        assert cur.people[4904]["员工姓名"] == "江红艳"
+
+    def test_same_name_is_skipped(self):
+        cur = WriteCursor([{"id": 1, "员工姓名": "甲", "在职状态": "在职"}],
+                          [(1, "1")])
+        stat = apply_decisions(cur, [
+            D(规则类型="同号合并", 识别姓名="甲", 关联姓名="甲"),
+        ])
+        assert stat["同号合并"] == 0
+
+
+class TestCloseConflict:
+    """号码已并好、人已合好之后，冲突清单不能还挂着「待裁决」。"""
+
+    def test_closes_same_phone_conflict(self):
+        cur = WriteCursor(
+            [{"id": 1, "员工姓名": "丁月艳", "在职状态": "在职"}],
+            [(1, "13587267950")],
+            conflicts=[{"涉及人员ID": 1, "涉及手机号": "13587267950",
+                        "冲突类型": "同号不同名", "待裁决": 1}],
+        )
+        stat = apply_decisions(cur, [
+            D(规则类型="号码归属", 识别姓名="丁月艳", 识别手机号="13587267950",
+              目标值="丁月艳"),
+        ])
+        assert stat["结案"] == 1
+        assert cur.conflicts[0]["待裁决"] == 0
