@@ -154,27 +154,32 @@ def apply_decisions(cur, decisions=None, dry=False):
         if not ids:
             stat["跳过"] += 1
             continue
-        # 防误伤：只有当「这两个姓名里有一个本身就有多个同名人」时，
-        # 才需要把范围收窄到「持有本规则手机号的那个人」，否则可能把不相干的同名者一起并掉
-        # （实例：李敏有 3 条记录，用户只判「李敏 / 李敏-杭州 为同一人」，
-        # 不能把 670、671 也并进 669）。姓名唯一时该并就并。
-        name_counts = {}
+        # 防误伤：只有当「这个姓名本身在库里有多个同名的人」时，才需要把该姓名一侧收窄到
+        # 「持有本规则手机号的那条」；姓名唯一的一侧全部保留。
+        #   · 李敏有 3 条（669 市区 / 670 上海 / 671 上海），用户只判「李敏 / 李敏-杭州 为同一人」
+        #     → 李敏侧收窄到持号者 669，另两条原样保留，不会被误并。
+        #   · 方建文 / 方建文1 两侧各 1 条 → 两侧都保留，正常合并。
+        #   · 王娟 3 条 + 王娟(九百购物) 1 条 → 王娟侧收窄到持号者，另一方仍进来并。
+        holder = None
+        if phone and len(ids) > 1:
+            cur.execute(
+                "SELECT 人员ID FROM dim_person_phone WHERE 手机号=%s AND 人员ID IN (%s)"
+                % ("%s", ",".join(["%s"] * len(ids))), tuple([phone] + ids))
+            hs = [r["人员ID"] for r in cur.fetchall()]
+            holder = hs[0] if hs else None
+        scoped = set()
         for nm in {name, other}:
-            cur.execute("SELECT COUNT(*) c FROM dim_person WHERE 员工姓名=%s", (nm,))
-            name_counts[nm] = cur.fetchone()["c"]
-        if name_counts.get(name, 0) > 1 or name_counts.get(other, 0) > 1:
-            if phone:
-                cur.execute(
-                    "SELECT 人员ID FROM dim_person_phone WHERE 手机号=%s AND 人员ID IN (%s)"
-                    % ("%s", ",".join(["%s"] * len(ids))), tuple([phone] + ids))
-                holders = [r["人员ID"] for r in cur.fetchall()]
+            cur.execute("SELECT id FROM dim_person WHERE 员工姓名=%s", (nm,))
+            nm_ids = [r["id"] for r in cur.fetchall()]
+            if len(nm_ids) > 1:
+                if holder is not None and holder in nm_ids:
+                    scoped.add(holder)
+                else:
+                    scoped.update(nm_ids)   # 无持号信息时不敢猜，保持原样
             else:
-                holders = []
-            if holders:
-                ids = list(dict.fromkeys(holders))
-            else:
-                stat["跳过"] += 1
-                continue
+                scoped.update(nm_ids)
+        if scoped:
+            ids = list(dict.fromkeys([i for i in ids if i in scoped]))
         if len(ids) == 1:
             # 只有一方在库里（另一方只存在于辅助表、没进主档）——不用合并，
             # 但仍要按用户点名的名字改名（例：森山铁皮枫斗国草馆 → 江红艳）。
@@ -347,6 +352,13 @@ def apply_decisions(cur, decisions=None, dry=False):
                     continue
                 _close("同号不同名", "涉及手机号=%s", (phone,), note)
 
+            elif rtype == "同号分离":
+                # 用户判「是两个人（号码复用/填错）」：不动数据，只把这个号上的冲突结案。
+                # 按人员ID 结，因为脏数据（手机号 0）用手机号结会连坐。
+                ids = _person_ids(cur, name, phone)
+                for pid in ids:
+                    _close("同号不同名", "涉及人员ID=%s", (pid,), note)
+
             elif rtype == "定状态":
                 ids = _person_ids(cur, name, phone)
                 for pid in ids:
@@ -356,25 +368,26 @@ def apply_decisions(cur, decisions=None, dry=False):
             elif rtype in ("同名人合并", "确认分离"):
                 ids = _person_ids(cur, name, phone)
                 if rtype == "确认分离":
-                    # 用户说「实测为 N 人」。只有当现存记录数 ≤ N 时，这才算把话说清楚了；
-                    # 若记录数 > N（例如 3 条记录却说 2 人），用户还没指明哪几条该合并，
-                    # 必须继续挂着待裁决，不能假结案。
-                    try:
-                        want_n = int(_n(d["目标值"]) or 0)
-                    except ValueError:
-                        want_n = 0
-                    cur.execute("SELECT COUNT(*) c FROM dim_person WHERE 员工姓名=%s", (name,))
-                    live = cur.fetchone()["c"]
-                    if not want_n or live > want_n:
-                        # 明确挂回待裁决：记录数多于用户给出的人数，还需用户指明合并关系
-                        for pid in ids:
-                            cur.execute("""
-                                UPDATE dim_person_conflict
-                                   SET 待裁决=1, 裁决结果=''
-                                 WHERE 冲突类型='同名多人待裁决' AND 涉及人员ID=%s
-                            """, (pid,))
-                        stat["跳过"] += 1
-                        continue
+                    want = _n(d["目标值"])
+                    if want != "全部分离":
+                        # 用户说「实测为 N 人」。只有当现存记录数 ≤ N 时，这才算把话说清楚了；
+                        # 若记录数 > N（例如 3 条记录却说 2 人），用户还没指明哪几条该合并，
+                        # 必须继续挂着待裁决，不能假结案。
+                        try:
+                            want_n = int(want or 0)
+                        except ValueError:
+                            want_n = 0
+                        cur.execute("SELECT COUNT(*) c FROM dim_person WHERE 员工姓名=%s", (name,))
+                        live = cur.fetchone()["c"]
+                        if not want_n or live > want_n:
+                            for pid in ids:
+                                cur.execute("""
+                                    UPDATE dim_person_conflict
+                                       SET 待裁决=1, 裁决结果=''
+                                     WHERE 冲突类型='同名多人待裁决' AND 涉及人员ID=%s
+                                """, (pid,))
+                            stat["跳过"] += 1
+                            continue
                 for pid in ids:
                     _close("同名多人待裁决", "涉及人员ID=%s", (pid,), note)
 
