@@ -265,7 +265,9 @@ def _build_row(o, order_no, consultant, market, purchase, health, reason,
         "归属市场": market,
         "购买属性": purchase,
         "健康值": health,
-        "健康值原因": reason,
+        # 冲突详情带完整证据链，可能很长；库里 健康值原因 已加宽到 varchar(1024)，
+        # 这里再兜一次底，避免极端情况下 (1406, Data too long) 让整批分析失败。
+        "健康值原因": (reason or "")[:1000],
         "是否人工干预": manual,
         "买家姓名": o["买家姓名"] or "",
         "人员编码": code,
