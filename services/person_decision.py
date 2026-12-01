@@ -90,7 +90,7 @@ def apply_decisions(cur, decisions=None, dry=False):
         decisions = load_decisions(cur)
 
     stat = {"同名人合并": 0, "同号合并": 0, "号码归属": 0, "定状态": 0,
-            "确认分离": 0, "跳过": 0}
+            "定市场": 0, "确认分离": 0, "跳过": 0}
 
     # ---- 1) 同名人合并 ----
     for d in decisions:
@@ -154,6 +154,27 @@ def apply_decisions(cur, decisions=None, dry=False):
         if not ids:
             stat["跳过"] += 1
             continue
+        # 防误伤：只有当「这两个姓名里有一个本身就有多个同名人」时，
+        # 才需要把范围收窄到「持有本规则手机号的那个人」，否则可能把不相干的同名者一起并掉
+        # （实例：李敏有 3 条记录，用户只判「李敏 / 李敏-杭州 为同一人」，
+        # 不能把 670、671 也并进 669）。姓名唯一时该并就并。
+        name_counts = {}
+        for nm in {name, other}:
+            cur.execute("SELECT COUNT(*) c FROM dim_person WHERE 员工姓名=%s", (nm,))
+            name_counts[nm] = cur.fetchone()["c"]
+        if name_counts.get(name, 0) > 1 or name_counts.get(other, 0) > 1:
+            if phone:
+                cur.execute(
+                    "SELECT 人员ID FROM dim_person_phone WHERE 手机号=%s AND 人员ID IN (%s)"
+                    % ("%s", ",".join(["%s"] * len(ids))), tuple([phone] + ids))
+                holders = [r["人员ID"] for r in cur.fetchall()]
+            else:
+                holders = []
+            if holders:
+                ids = list(dict.fromkeys(holders))
+            else:
+                stat["跳过"] += 1
+                continue
         if len(ids) == 1:
             # 只有一方在库里（另一方只存在于辅助表、没进主档）——不用合并，
             # 但仍要按用户点名的名字改名（例：森山铁皮枫斗国草馆 → 江红艳）。
@@ -170,8 +191,10 @@ def apply_decisions(cur, decisions=None, dry=False):
                     _record(cur, ids[0], want, phone, "员工姓名", cur_name, want,
                             "用户判断：以此名称为准：" + _n(d["原话"]), _n(d["来源"]))
                     stat["改名"] = stat.get("改名", 0) + 1
-                    continue
-            stat["跳过"] += 1
+                else:
+                    stat["跳过"] += 1
+            else:
+                stat["跳过"] += 1
             continue
         if dry:
             stat["同号合并"] += 1
@@ -271,25 +294,90 @@ def apply_decisions(cur, decisions=None, dry=False):
         if d["规则类型"] == "确认分离":
             stat["确认分离"] += 1
 
-    # ---- 5) 结案：把已由「同号合并/号码归属」处理掉的同号冲突标为已裁决 ----
-    # 否则号码已经并好了、人已经合了，冲突清单还挂着「待裁决」，
-    # 用户会以为还有 38 条没处理。
+    # ---- 3.5) 定市场（用户在冲突清单里点名的市场，如「刘娟→杭州郊区商务商超」）----
+    for d in decisions:
+        if d["规则类型"] != "定市场":
+            continue
+        name = _n(d["识别姓名"])
+        phone = _n(d["识别手机号"])
+        new = _n(d["目标值"])
+        if not new:
+            stat["跳过"] += 1
+            continue
+        ids = _person_ids(cur, name, phone)
+        if not ids:
+            stat["跳过"] += 1
+            continue
+        for pid in ids:
+            cur.execute("SELECT 归属市场 FROM dim_person WHERE id=%s", (pid,))
+            old = _n(cur.fetchone()["归属市场"])
+            if old == new:
+                continue
+            if dry:
+                stat["定市场"] += 1
+                continue
+            cur.execute("UPDATE dim_person SET 归属市场=%s WHERE id=%s", (new, pid))
+            _record(cur, pid, name, phone, "归属市场", old, new,
+                    "用户判断：" + _n(d["原话"]), _n(d["来源"]))
+            stat["定市场"] += 1
+
+    # ---- 5) 结案：把用户已经明确表态过的冲突标为已裁决 ----
+    # 否则数据已经按用户的意思改好了，冲突清单还挂着「待裁决」，
+    # 用户会以为这些都还没处理。
     if not dry:
         done = 0
-        for d in decisions:
-            if d["规则类型"] not in ("同号合并", "号码归属"):
-                continue
-            phone = _n(d["识别手机号"])
-            if not phone:
-                continue
-            cur.execute("""
-                UPDATE dim_person_conflict
-                   SET 待裁决=0,
-                       裁决结果=%s,
-                       裁决人='用户'
-                 WHERE 待裁决=1 AND 冲突类型='同号不同名' AND 涉及手机号=%s
-            """, ("已按用户判断处理（%s）：" % d["规则类型"] + _n(d["原话"])[:120], phone))
+
+        def _close(ctype, where_sql, where_args, note):
+            nonlocal done
+            cur.execute(
+                "UPDATE dim_person_conflict SET 待裁决=0, 裁决结果=%s, 裁决人='用户'"
+                " WHERE 待裁决=1 AND 冲突类型=%s AND " + where_sql,
+                tuple([note[:255], ctype] + list(where_args)))
             done += (getattr(cur, "rowcount", 0) or 0)
+
+        for d in decisions:
+            rtype = d["规则类型"]
+            name = _n(d["识别姓名"])
+            phone = _n(d["识别手机号"])
+            note = ("已按用户判断处理（%s）：" % rtype) + _n(d["原话"])[:120]
+
+            if rtype in ("同号合并", "号码归属"):
+                # 同号冲突按手机号结案（冲突行上一定带得出手机号）
+                if not phone:
+                    continue
+                _close("同号不同名", "涉及手机号=%s", (phone,), note)
+
+            elif rtype == "定状态":
+                ids = _person_ids(cur, name, phone)
+                for pid in ids:
+                    _close("人事表在职离职并存", "涉及人员ID=%s", (pid,), note)
+                    _close("花名册与人事表状态不一致", "涉及人员ID=%s", (pid,), note)
+
+            elif rtype in ("同名人合并", "确认分离"):
+                ids = _person_ids(cur, name, phone)
+                if rtype == "确认分离":
+                    # 用户说「实测为 N 人」。只有当现存记录数 ≤ N 时，这才算把话说清楚了；
+                    # 若记录数 > N（例如 3 条记录却说 2 人），用户还没指明哪几条该合并，
+                    # 必须继续挂着待裁决，不能假结案。
+                    try:
+                        want_n = int(_n(d["目标值"]) or 0)
+                    except ValueError:
+                        want_n = 0
+                    cur.execute("SELECT COUNT(*) c FROM dim_person WHERE 员工姓名=%s", (name,))
+                    live = cur.fetchone()["c"]
+                    if not want_n or live > want_n:
+                        # 明确挂回待裁决：记录数多于用户给出的人数，还需用户指明合并关系
+                        for pid in ids:
+                            cur.execute("""
+                                UPDATE dim_person_conflict
+                                   SET 待裁决=1, 裁决结果=''
+                                 WHERE 冲突类型='同名多人待裁决' AND 涉及人员ID=%s
+                            """, (pid,))
+                        stat["跳过"] += 1
+                        continue
+                for pid in ids:
+                    _close("同名多人待裁决", "涉及人员ID=%s", (pid,), note)
+
         stat["结案"] = done
 
     return stat

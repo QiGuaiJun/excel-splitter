@@ -65,9 +65,24 @@ class FakeCursor:
             return
 
         if s.startswith("SELECT 人员ID FROM dim_person_phone WHERE 手机号"):
+            # 两种调用：(手机号,) 以及 (手机号, id1, id2, ...)
+            phone = p[0]
+            allow = set(p[1:]) if len(p) > 1 else None
             for pid, ph in self.phones:
-                if ph == p[0]:
+                if ph == phone and (allow is None or pid in allow):
                     self._last.append({"人员ID": pid})
+            self._queue = list(self._last)
+            return
+
+        if s.startswith("SELECT COUNT(*) c FROM dim_person WHERE 员工姓名"):
+            n = sum(1 for row in self.people.values() if row.get("员工姓名") == p[0])
+            self._last = [{"c": n}]
+            self._queue = list(self._last)
+            return
+
+        if s.startswith("SELECT 归属市场 FROM dim_person WHERE id"):
+            row = self.people.get(p[0])
+            self._last = [{"归属市场": row.get("归属市场", "") if row else ""}]
             self._queue = list(self._last)
             return
 
@@ -142,16 +157,38 @@ class WriteCursor(FakeCursor):
             self._last, self._queue = [], []
             self.rowcount = 1
             return
-        if s.startswith("UPDATE dim_person_conflict SET 待裁决=0"):
+        if s.startswith("UPDATE dim_person_conflict SET 待裁决=1"):
             n = 0
             for c in self.conflicts:
-                if (c.get("待裁决") == 1 and c.get("冲突类型") == "同号不同名"
-                        and c.get("涉及手机号") == p[-1]):
-                    c["待裁决"] = 0
-                    c["裁决结果"] = p[0]
+                if c.get("涉及人员ID") == p[0] and c.get("待裁决") == 0:
+                    c["待裁决"] = 1
+                    c["裁决结果"] = ""
                     n += 1
             self._last, self._queue = [], []
             self.rowcount = n
+            return
+        if s.startswith("UPDATE dim_person_conflict SET 待裁决=0"):
+            note, ctype = p[0], p[1]
+            where = p[2]
+            by_phone = "涉及手机号" in s
+            n = 0
+            for c in self.conflicts:
+                if c.get("待裁决") != 1 or c.get("冲突类型") != ctype:
+                    continue
+                key = "涉及手机号" if by_phone else "涉及人员ID"
+                if c.get(key) == where:
+                    c["待裁决"] = 0
+                    c["裁决结果"] = note
+                    n += 1
+            self._last, self._queue = [], []
+            self.rowcount = n
+            return
+        if s.startswith("UPDATE dim_person SET 归属市场"):
+            new, pid = p
+            if pid in self.people:
+                self.people[pid]["归属市场"] = new
+            self._last, self._queue = [], []
+            self.rowcount = 1
             return
         if s.startswith("UPDATE dim_person SET 在职状态"):
             new, pid = p
@@ -328,5 +365,113 @@ class TestCloseConflict:
             D(规则类型="号码归属", 识别姓名="丁月艳", 识别手机号="13587267950",
               目标值="丁月艳"),
         ])
+        assert stat["结案"] == 1
+        assert cur.conflicts[0]["待裁决"] == 0
+
+
+class TestSetMarket:
+    """用户在冲突清单里点名的市场（如「刘娟 → 杭州郊区商务商超」）必须能重放。
+
+    这类校正以前只写在一次性脚本里，治理一重跑就丢 —— 必须进 cfg_person_decision。
+    """
+
+    def test_market_is_corrected(self):
+        cur = WriteCursor(
+            [{"id": 314, "员工姓名": "刘娟", "在职状态": "在职",
+              "所在部门": "杭州市区商务商超", "归属市场": "杭州市区商务商超"}],
+            [(314, "17780989269")],
+        )
+        stat = apply_decisions(cur, [
+            D(规则类型="定市场", 识别姓名="刘娟", 识别手机号="17780989269",
+              目标值="杭州郊区商务商超", 原话="部门杭州郊区商务市场"),
+        ])
+        assert stat["定市场"] == 1
+        assert cur.people[314]["归属市场"] == "杭州郊区商务商超"
+        assert any(x[3] == "归属市场" for x in cur.logs)
+
+    def test_market_noop_when_already_correct(self):
+        cur = WriteCursor(
+            [{"id": 1, "员工姓名": "甲", "在职状态": "在职", "归属市场": "江苏省区"}],
+            [(1, "1")],
+        )
+        stat = apply_decisions(cur, [
+            D(规则类型="定市场", 识别姓名="甲", 识别手机号="1", 目标值="江苏省区"),
+        ])
+        assert stat["定市场"] == 0
+        assert not cur.logs
+
+
+class TestGuardAgainstOverMerge:
+    """防误伤：名字本身有多个同名者时，「同号合并」只能并持号的那条。
+
+    实例：李敏在库里有 3 条（669 市区 / 670 上海 / 671 上海），用户只判
+    「李敏 / 李敏-杭州 为同一人」，不能把 670、671 也并掉（会丢两条真实记录）。
+    """
+
+    def test_only_phone_holder_is_merged(self):
+        cur = WriteCursor(
+            [
+                {"id": 669, "员工姓名": "李敏", "在职状态": "离职"},
+                {"id": 670, "员工姓名": "李敏", "在职状态": "离职"},
+                {"id": 671, "员工姓名": "李敏", "在职状态": "离职"},
+            ],
+            [(669, "15355401395"), (670, "18697677501"), (671, "13262835291")],
+        )
+        stat = apply_decisions(cur, [
+            D(规则类型="同号合并", 识别姓名="李敏", 关联姓名="李敏-杭州",
+              识别手机号="15355401395", 目标值="李敏"),
+        ])
+        # 只剩持号那条，另两条原样保留
+        assert stat["同号合并"] == 0
+        assert {669, 670, 671} <= set(cur.people)
+        assert len(cur.people) == 3
+
+    def test_unique_name_still_merges(self):
+        """姓名唯一时该并照并（否则方建文1 这类简单情形会被误跳过）。"""
+        cur = WriteCursor(
+            [
+                {"id": 1, "员工姓名": "方建文", "在职状态": "离职"},
+                {"id": 2, "员工姓名": "方建文1", "在职状态": "在职"},
+            ],
+            [(2, "13857592833")],
+        )
+        stat = apply_decisions(cur, [
+            D(规则类型="同号合并", 识别姓名="方建文", 关联姓名="方建文1",
+              识别手机号="13857592833", 目标值="方建文"),
+        ])
+        assert stat["同号合并"] == 1
+        assert len(cur.people) == 1
+
+
+class TestConfirmSplitKeepsBlocking:
+    """记录数 > 用户给的人数 = 用户还没指明合并关系，必须继续挂着待裁决。"""
+
+    def test_reopens_when_more_records_than_user_count(self):
+        cur = WriteCursor(
+            [
+                {"id": 205, "员工姓名": "陈静", "在职状态": "离职"},
+                {"id": 206, "员工姓名": "陈静", "在职状态": "离职"},
+                {"id": 207, "员工姓名": "陈静", "在职状态": "离职"},
+            ],
+            [(205, "1"), (206, "2"), (207, "3")],
+            conflicts=[
+                {"涉及人员ID": 205, "涉及手机号": "", "冲突类型": "同名多人待裁决", "待裁决": 0},
+            ],
+        )
+        apply_decisions(cur, [D(规则类型="确认分离", 识别姓名="陈静", 目标值="2")])
+        assert cur.conflicts[0]["待裁决"] == 1, "3 条记录只说 2 人，必须重新挂起"
+
+    def test_closes_when_count_matches(self):
+        cur = WriteCursor(
+            [
+                {"id": 1, "员工姓名": "张燕", "在职状态": "离职"},
+                {"id": 2, "员工姓名": "张燕", "在职状态": "离职"},
+            ],
+            [(1, "1"), (2, "2")],
+            conflicts=[
+                {"涉及人员ID": 1, "涉及手机号": "", "冲突类型": "同名多人待裁决", "待裁决": 1},
+            ],
+        )
+        stat = apply_decisions(cur, [D(规则类型="确认分离", 识别姓名="张燕", 目标值="2")])
         assert stat["结案"] == 1
         assert cur.conflicts[0]["待裁决"] == 0
