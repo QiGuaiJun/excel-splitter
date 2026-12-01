@@ -198,6 +198,8 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
 <link rel="stylesheet" href="/static/sources.css">
 <link rel="stylesheet" href="/static/logs.css">
 <link rel="stylesheet" href="/static/analysis.css">
+<link rel="stylesheet" href="/static/analysis-progress.css">
+<link rel="stylesheet" href="/static/exceptions.css">
 </head>
 <body>
 <div class="app">
@@ -218,6 +220,9 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
         <div class="sub-steps" id="distSubSteps"></div>
         <div class="nav-item" id="navAnalysis" onclick="goModule('analysis')">
           <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 19h16M4 15l4-4 4 4 6-7" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="nav-label">分析清单</span>
+        </div>
+        <div class="nav-item" id="navExceptions" onclick="goModule('exceptions')">
+          <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 4l9 16H3L12 4z" stroke="#9fc0b9" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v4" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="17" r=".9" fill="#9fc0b9"/></svg></span><span class="nav-label">异常工作台</span>
         </div>
       </div>
       <div class="nav-section">
@@ -292,7 +297,8 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
             <div>状态</div>
             <div>订单总数</div>
             <div>异常</div>
-            <div>未识别</div>
+            <div>耗时</div>
+            <div></div>
           </div>
           <div id="logList"></div>
         </div>
@@ -460,8 +466,37 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
           <button class="btn btn-ghost an-range-now" onclick="AN_thisMonth()">本月</button>
         </div>
         <div class="an-syncbar" id="anSyncBar"></div>
+        <div id="anProgress"></div>
         <div class="an-task-list" id="anTaskList"></div>
         <div class="an-result" id="anResult"></div>
+      </section>
+      <!-- 异常工作台：全库 ≤70 分订单，一处处理完再交差 -->
+      <section class="panel" data-module="exceptions">
+        <div class="page-head">
+          <div>
+            <h2>异常工作台</h2>
+            <p class="page-sub">全库所有 ≤70 分订单都在这里。不按任务、不按区间组织，一个订单只有一条当前结论。</p>
+          </div>
+        </div>
+        <div class="ex-wrap">
+          <div class="ex-kpis" id="exKpis"></div>
+          <div class="ex-filters" id="exFilters"></div>
+          <div class="ex-filters" id="exFiltersMarket"></div>
+          <div id="exTableWrap"></div>
+        </div>
+        <div class="ex-drawer-mask" id="exDrawerMask" onclick="EX_close()"></div>
+        <div class="ex-drawer" id="exDrawer">
+          <div class="ex-drawer-head">
+            <h3>订单详情</h3>
+            <span class="spacer"></span>
+            <button class="ex-btn gray" onclick="EX_close()">关闭</button>
+          </div>
+          <div class="ex-drawer-body" id="exDrawerBody"></div>
+          <div class="ex-drawer-foot">
+            <input id="exNewConsultant" placeholder="改成哪个健康顾问？" style="flex:1;padding:9px 12px;border:1px solid var(--line);border-radius:9px;font-size:13px">
+            <button class="ex-btn" onclick="EX_doOverride()">保存并重新计分</button>
+          </div>
+        </div>
       </section>
     </div>
 
@@ -503,6 +538,9 @@ function renderNav(){
   document.querySelectorAll(".nav-item").forEach(el=>el.classList.remove("active"));
   if(currentModule==='sources')$("navSources")&&$("navSources").classList.add("active");
   if(currentModule==='distribute')$("navDistribute")&&$("navDistribute").classList.add("active");
+  if(currentModule==='analysis')$("navAnalysis")&&$("navAnalysis").classList.add("active");
+  if(currentModule==='exceptions')$("navExceptions")&&$("navExceptions").classList.add("active");
+  if(currentModule==='logs')$("navLogs")&&$("navLogs").classList.add("active");
 }
 /* 首屏引导：未选文件时显示介绍，选完文件让位给 STEP 操作界面 */
 const DEMO_CONTACT="";   /* 填邮箱 / 企微 / 表单链接后，“预约演示”直接跳转；留空则显示接入说明 */
@@ -1260,5 +1298,6 @@ renderNav();goStep(1);
 <script src="/static/sources.js"></script>
 <script src="/static/logs.js"></script>
 <script src="/static/analysis.js"></script>
+<script src="/static/exceptions.js"></script>
 </body>
 </html>

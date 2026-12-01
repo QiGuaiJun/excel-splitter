@@ -73,7 +73,7 @@
 /* 列宽可收缩：容器变窄时优先压缩内容列，不再把表头文字挤成竖排 */
 .log-header {
   display: grid;
-  grid-template-columns: minmax(112px, 140px) minmax(0, 1fr) 84px 66px 62px 66px 66px;
+  grid-template-columns: minmax(112px, 140px) minmax(0, 1fr) 92px 66px 62px 62px 56px 22px;
   gap: 12px;
   padding: 12px 16px;
   background: #f7faf9;
@@ -90,7 +90,7 @@
 }
 .log-row {
   display: grid;
-  grid-template-columns: minmax(112px, 140px) minmax(0, 1fr) 84px 66px 62px 66px 66px;
+  grid-template-columns: minmax(112px, 140px) minmax(0, 1fr) 92px 66px 62px 62px 56px 22px;
   gap: 12px;
   padding: 12px 16px;
   border-bottom: 1px solid #f0f4f3;
@@ -100,7 +100,27 @@
   font-size: 13px;
 }
 .log-row:hover { background: #f7faf9; }
-.log-row:last-child { border-bottom: none; }
+.log-item:last-child .log-row { border-bottom: none; }
+.log-arrow { color: #b0bcb9; font-size: 11px; text-align: center; }
+.log-status .status-run { color: #0a84ff; font-weight: 600; }
+
+/* 展开的批次详情 */
+.log-detail {
+  background: #fafcfc;
+  border-bottom: 1px solid #eef3f2;
+  padding: 12px 16px 14px 28px;
+}
+.log-detail .ld-row { display: flex; gap: 12px; font-size: 12.5px; padding: 4px 0; }
+.log-detail .ld-k { width: 84px; color: #8b9a96; flex: none; }
+.log-detail .ld-v { color: #263833; word-break: break-all; }
+.log-detail .ld-v.err { color: #e74c3c; }
+.log-detail .ld-actions { display: flex; gap: 10px; margin-top: 10px; }
+.ld-btn {
+  font-size: 12px; color: #0a84ff; background: rgba(10,132,255,.09);
+  border: none; padding: 5px 11px; border-radius: 8px; font-weight: 600;
+  cursor: pointer; font-family: inherit; text-decoration: none;
+}
+.ld-btn:hover { background: rgba(10,132,255,.16); }
 .log-time { color: #5a6a66; font-family: Consolas, monospace; font-size: 12.5px; }
 .log-source { font-weight: 600; color: #1a2e2a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .log-channel .channel-tag {

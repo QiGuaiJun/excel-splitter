@@ -47,6 +47,8 @@
                   initFn: null, initName: "LOG_init",    showStepNav: false },
     analysis:   { crumb: "分析",     title: "分析清单",       navId: "navAnalysis",
                   initFn: null, initName: "AN_init",     showStepNav: false },
+    exceptions: { crumb: "分析",     title: "异常工作台",     navId: "navExceptions",
+                  initFn: null, initName: "EX_init",     showStepNav: false },
   };
 
   window.goModule = function(mod){
@@ -133,9 +135,18 @@
     const cards = rows.map(r=>{
       const stats = (r.统计||[]).map(s=>`<div class="wh-stat"><div class="n">${esc(s.v)}</div><div class="l">${esc(s.k)}</div></div>`).join("");
       const sync = r.同步;
-      const syncHtml = sync
-        ? `<div class="wh-sync ${sync.状态==="成功"?"ok":"err"}"><span class="dot"></span>最近同步 ${esc(sync.created_at||"—")} · ${esc(sync.状态||"—")} · ${esc(sync.文件名||"—")}（${sync.行数??0} 行）</div>`
-        : `<div class="wh-sync"><span class="dot"></span>尚无同步记录</div>`;
+      let syncHtml;
+      if(sync && sync.状态 === "待治理"){
+        // 花名册文件变了，需要人工重新跑一次治理；这不是同步失败，但必须显眼
+        syncHtml = `<div class="wh-sync warn" title="文件已变更，但人员主档由治理流程维护，不会自动写库">
+          <span class="dot"></span>文件已变更，待重新治理 · ${esc(sync.created_at||"—")}</div>`;
+      } else if(sync){
+        syncHtml = `<div class="wh-sync ${sync.状态==="成功"?"ok":"err"}"><span class="dot"></span>最近同步 ${esc(sync.created_at||"—")} · ${esc(sync.状态||"—")} · ${esc(sync.文件名||"—")}（${sync.行数??0} 行）</div>`;
+      } else {
+        syncHtml = `<div class="wh-sync"><span class="dot"></span>尚无同步记录</div>`;
+      }
+      const latest = r.最新日期 && r.最新日期 !== "—"
+        ? `<div class="wh-latest">数据最新到 <b>${esc(r.最新日期)}</b></div>` : "";
       return `
       <div class="wh-card">
         <div class="wh-head">
@@ -145,6 +156,7 @@
         </div>
         <div class="wh-count">${r.行数??0} <span class="u">行</span></div>
         <div class="wh-stats">${stats}</div>
+        ${latest}
         ${syncHtml}
       </div>`;
     }).join("");

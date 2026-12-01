@@ -9,14 +9,44 @@ dws_order_matched / log_manual_override。
 """
 import io
 import sys
+import time
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, date
 
 from flask import Blueprint, jsonify, request, send_file
 
 from db.memberworkbench import get_mw_connection
 
 bp = Blueprint("analysis", __name__)
+
+
+def _new_batch_no(task_key):
+    """批次号：yyyymmddHHMMSS-任务键，唯一索引兜底。"""
+    return "%s-%s" % (datetime.now().strftime("%Y%m%d%H%M%S"), task_key)
+
+
+def _reason_kind(reason):
+    """把完整健康值原因归成一个「主因」，供异常工作台的筛选条使用。
+
+    「顾问离职+花名册冲突+自购唯一命中」这种多条件串，按最严重的那个归类。
+    排序原则：无法归属 > 顾问离职 > 花名册冲突 > 多顾问 > 收货人兜底 > 手机号脏。
+    """
+    s = str(reason or "")
+    if "无法归属" in s:
+        return "无法归属"
+    if "顾问离职" in s:
+        return "顾问离职"
+    if "花名册冲突" in s:
+        return "花名册冲突"
+    if "多顾问" in s:
+        return "多顾问"
+    if "收货人" in s:
+        return "收货人兜底"
+    if "手机号脏" in s:
+        return "手机号脏"
+    if "号码归属存疑" in s:
+        return "号码归属存疑"
+    return "其他"
 
 # 产出固定 10 列顺序（m00645 用户定死）
 OUTPUT_COLUMNS = [
@@ -283,19 +313,23 @@ def _build_row(o, order_no, consultant, market, purchase, health, reason,
 # ---------------------------------------------------------------------------
 # 分析：积分加钱购
 # ---------------------------------------------------------------------------
-def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None):
+def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None,
+               on_step=None):
     """积分加钱购：过滤→清洗→匹配→打分。
 
     range_arg 为时间范围字符串（"YYYY-MM" 或 "YYYY-MM~YYYY-MM"）。
     status_by_name 用于小票命中后判断顾问是否已离职（{姓名: 在职状态}）。
+    on_step(步骤名, 进度%)：可选，用于把进度实时写进 analysis_batch 供前端轮询。
     返回 (results, stats, dwd_rows)：
     - results：ADS 层结果行（不脱敏）
     - stats：统计
     - dwd_rows：DWD 层（过滤后 + 手机号清洗）的行，逐条写 dwd_order_cleaned
     """
     status_by_name = status_by_name or {}
+    step = on_step or (lambda *a, **k: None)
 
     start, end_exclusive, label = parse_range(range_arg)
+    step("读取订单", 15)
     cur.execute(
         """
         SELECT o.订单号, o.商品名称, o.订单状态, o.订单创建时间,
@@ -444,6 +478,7 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None):
             stats["无法归属"] += 1
             stats["异常"] += 1
 
+    step("匹配完成", 70)
     return results, stats, dwd_rows
 
 
@@ -458,17 +493,23 @@ def list_tasks():
         with conn.cursor() as cur:
             cur.execute("SELECT * FROM analysis ORDER BY id")
             rows = cur.fetchall()
-        return jsonify({"ok": True, "data": rows})
+        return jsonify({"ok": True, "data": [_json_row(r) for r in rows]})
     finally:
         conn.close()
 
 
 @bp.route("/analysis/run", methods=["POST"])
 def run_analysis():
-    """运行一个分析任务。JSON: {task_key, month}，month 支持 "YYYY-MM" 或 "YYYY-MM~YYYY-MM"。"""
+    """运行一个分析任务。JSON: {task_key, month, operator?}。
+
+    month 支持 "YYYY-MM" 或 "YYYY-MM~YYYY-MM"。
+    每次调用 = 一个批次（analysis_batch），进度/步骤/耗时/失败都留痕，
+    前端用 GET /analysis/progress?batch=... 轮询。
+    """
     data = request.get_json(force=True, silent=True) or {}
     task_key = (data.get("task_key") or "").strip()
     month = (data.get("month") or "").strip()
+    operator = (data.get("operator") or "").strip() or "管理员"
     if not task_key or not month:
         return jsonify({"ok": False, "msg": "缺少 task_key 或 month"}), 400
 
@@ -480,9 +521,42 @@ def run_analysis():
     if task_key != "jfqjg":
         return jsonify({"ok": False, "msg": f"任务 {task_key} 尚未实现"}), 400
 
+    batch_no = _new_batch_no(task_key)
+    t0 = time.time()
+
+    # 批次与进度用独立连接（autocommit），否则主事务未提交前前端轮询看不到进度
+    pconn = get_mw_connection()
+    pconn.autocommit(True)
+    pcur = pconn.cursor()
+
+    def progress(step, pct, status="运行中", extra=None):
+        """把进度写进 analysis_batch（前端轮询这个）。"""
+        try:
+            pcur.execute(
+                "UPDATE analysis_batch SET 当前步骤=%s, 进度=%s, 状态=%s, 耗时秒=%s WHERE 批次号=%s",
+                (step, max(0, min(100, int(pct))), status, int(time.time() - t0), batch_no))
+            if extra:
+                cols = ",".join("%s=%%s" % k for k in extra)
+                pcur.execute("UPDATE analysis_batch SET " + cols + " WHERE 批次号=%s",
+                             tuple(extra.values()) + (batch_no,))
+        except Exception:
+            pass  # 进度写不进去不能影响分析本身
+
+    try:
+        pcur.execute(
+            "INSERT INTO analysis_batch (批次号,任务ID,时间区间,开始时间,状态,当前步骤,进度,触发人)"
+            " VALUES (%s,%s,%s,NOW(),'运行中','启动',2,%s)",
+            (batch_no, task_key, label, operator))
+    except Exception as e:
+        pcur.close()
+        pconn.close()
+        return jsonify({"ok": False, "msg": f"创建批次失败：{e}"}), 500
+
     conn = get_mw_connection()
     try:
         with conn.cursor() as cur:
+            progress("源数据体检", 5)
+
             # 源数据体检：确认关键表存在
             for t in ("ods_youzan_order", "dim_goods_dict", "dim_person", "dim_person_phone",
                       "dim_ticket"):
@@ -490,15 +564,27 @@ def run_analysis():
                     "SELECT COUNT(*) AS cnt FROM information_schema.tables "
                     "WHERE table_schema='memberworkbench' AND table_name=%s", (t,))
                 if cur.fetchone()["cnt"] == 0:
-                    return jsonify({"ok": False, "msg": f"源表 {t} 不存在"}), 500
+                    raise RuntimeError(f"源表 {t} 不存在")
+
+            # 规则快照：把这次用的花名册/字典/判断规则版本记下来，事后可复现
+            progress("加载规则", 10)
+            cur.execute("SELECT COUNT(*) c FROM dim_person")
+            n_person = int(cur.fetchone()["c"])
+            cur.execute("SELECT COUNT(*) c FROM dim_goods_dict")
+            n_goods = int(cur.fetchone()["c"])
+            cur.execute("SELECT COUNT(*) c FROM cfg_person_decision")
+            n_rule = int(cur.fetchone()["c"])
+            snapshot = f"花名册{n_person}人/字典{n_goods}行/判断{n_rule}条"
 
             roster, status_by_name = _load_roster(cur)
             ticket = _load_ticket(cur)
             override = _load_override(cur)
 
             results, stats, dwd_rows = _run_jfqjg(
-                cur, month, roster, ticket, override, status_by_name)
+                cur, month, roster, ticket, override, status_by_name,
+                on_step=progress)
 
+            progress("清洗入库", 75)
             # DWD 层：先删同区间旧数据，再写清洗后明细
             cur.execute(
                 "DELETE FROM dwd_order_cleaned "
@@ -516,18 +602,27 @@ def run_analysis():
                      d["收货人手机号"], d["订单抵用积分数"],
                      d["商品实际成交金额"], d["一级分类"], d["手机号是否脏"]))
 
-            # 写库：先删同任务同区间旧结果，再插入
-            cur.execute(
-                "DELETE FROM ads_analysis_result WHERE 任务ID=%s AND 时间区间=%s",
-                (task_key, label))
+            progress("写入结果", 88)
+            # ADS 层：订单号唯一 —— 一个订单永远只有一条当前结论。
+            # 不再按「任务+区间」删旧，改为按订单号 upsert：重复跑同一批订单只会更新，
+            # 不会在不同区间下各存一份（这是之前「114 单存两遍」的根因）。
             for r in results:
                 cur.execute(
                     "INSERT INTO ads_analysis_result "
-                    "(任务ID, 时间区间, 健康值, 健康值原因, 是否人工干预, 订单号, 健康顾问, "
-                    " 归属市场, 购买属性, 买家姓名, 人员编码, 买家手机号, 商品数量, "
+                    "(任务ID, 批次号, 时间区间, 健康值, 健康值原因, 是否人工干预, 订单号, "
+                    " 健康顾问, 归属市场, 购买属性, 买家姓名, 人员编码, 买家手机号, 商品数量, "
                     " 订单创建时间, 订单成交金额, 商品名称, 订单抵用积分数) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                    (task_key, label, r["健康值"], r["健康值原因"], r["是否人工干预"],
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                    "ON DUPLICATE KEY UPDATE "
+                    "任务ID=VALUES(任务ID), 批次号=VALUES(批次号), 时间区间=VALUES(时间区间), "
+                    "健康值=VALUES(健康值), 健康值原因=VALUES(健康值原因), "
+                    "是否人工干预=VALUES(是否人工干预), 健康顾问=VALUES(健康顾问), "
+                    "归属市场=VALUES(归属市场), 购买属性=VALUES(购买属性), "
+                    "买家姓名=VALUES(买家姓名), 人员编码=VALUES(人员编码), "
+                    "买家手机号=VALUES(买家手机号), 商品数量=VALUES(商品数量), "
+                    "订单创建时间=VALUES(订单创建时间), 订单成交金额=VALUES(订单成交金额), "
+                    "商品名称=VALUES(商品名称), 订单抵用积分数=VALUES(订单抵用积分数)",
+                    (task_key, batch_no, label, r["健康值"], r["健康值原因"], r["是否人工干预"],
                      r["订单号"], r["健康顾问"], r["归属市场"], r["购买属性"],
                      r["买家姓名"], r["人员编码"], r["买家手机号"], r["商品数量"],
                      r["订单创建时间"], r["订单成交金额"], r["商品名称"],
@@ -546,45 +641,240 @@ def run_analysis():
                     (r["订单号"], r["健康顾问"], r["归属市场"], r["购买属性"],
                      r["健康值"], r["健康值原因"], r["是否人工干预"]))
 
+            # 清理「本次区间内、但这一批没产出的」陈旧结论：
+            # 订单已经从 ODS 里消失（退货/撤销/商品改分类），旧结论不能留在库里斯混。
+            # 只动本区间 + 本任务，且排除本批次已写的行，不影响其他区间与其他任务。
+            cur.execute(
+                "DELETE FROM ads_analysis_result "
+                "WHERE 任务ID=%s AND 批次号<>%s "
+                "  AND 订单创建时间 >= %s AND 订单创建时间 < %s",
+                (task_key, batch_no, start, end_exclusive))
+            stale_deleted = cur.rowcount
+
             # 更新最后运行时间
             cur.execute(
                 "UPDATE analysis SET 最后运行时间=NOW() WHERE 任务键=%s", (task_key,))
 
-            # 写运行历史
+        conn.commit()
+
+        elapsed = int(time.time() - t0)
+        # 运行历史（成功）
+        with conn.cursor() as cur:
             cur.execute(
                 "INSERT INTO analysis_run_log "
-                "(任务ID, 时间区间, 订单总数, 自购, 顾客, 异常, 无法归属, 商品未识别, 状态) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'成功')",
-                (task_key, label, stats.get("总数", 0), stats.get("自购", 0),
-                 stats.get("顾客", 0), stats.get("异常", 0),
-                 stats.get("无法归属", 0), stats.get("商品未识别", 0)))
-
+                "(任务ID, 批次号, 时间区间, 开始时间, 结束时间, 耗时秒, 订单总数, 自购, 顾客, "
+                " 异常, 无法归属, 商品未识别, 状态, 当前步骤, 进度) "
+                "VALUES (%s,%s,%s,%s,NOW(),%s,%s,%s,%s,%s,%s,%s,'成功','完成',100)",
+                (task_key, batch_no, label, datetime.fromtimestamp(t0), elapsed,
+                 stats.get("总数", 0), stats.get("自购", 0), stats.get("顾客", 0),
+                 stats.get("异常", 0), stats.get("无法归属", 0), stats.get("商品未识别", 0)))
         conn.commit()
-        return jsonify({"ok": True, "data": {"stats": stats, "rows": len(results)}})
+
+        progress("完成", 100, "成功", {
+            "结束时间": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "订单总数": stats.get("总数", 0),
+            "异常数": stats.get("异常", 0),
+            "规则快照": snapshot,
+        })
+
+        return jsonify({"ok": True, "data": {
+            "stats": stats, "rows": len(results), "batch_no": batch_no,
+            "elapsed_sec": elapsed, "snapshot": snapshot,
+            "stale_deleted": stale_deleted}})
+
     except Exception as e:
         conn.rollback()
-        return jsonify({"ok": False, "msg": str(e)}), 500
+        err = str(e)[:1000]
+        elapsed = int(time.time() - t0)
+        # 失败也必须留痕 —— 之前只在成功路径写日志，失败从运行历史里彻底消失
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO analysis_run_log "
+                    "(任务ID, 批次号, 时间区间, 开始时间, 结束时间, 耗时秒, 状态, 当前步骤, "
+                    " 进度, 错误信息) "
+                    "VALUES (%s,%s,%s,%s,NOW(),%s,'失败','失败',0,%s)",
+                    (task_key, batch_no, label, datetime.fromtimestamp(t0), elapsed, err))
+            conn.commit()
+        except Exception:
+            pass
+        progress("失败", 0, "失败", {"错误信息": err,
+                                    "结束时间": datetime.now().strftime("%Y-%m-%d %H:%M:%S")})
+        return jsonify({"ok": False, "msg": err, "batch_no": batch_no}), 500
     finally:
         conn.close()
+        try:
+            pcur.close()
+            pconn.close()
+        except Exception:
+            pass
 
 
 @bp.route("/analysis/result", methods=["GET"])
 def get_result():
-    """查询某任务某区间结果。query: task_key, month"""
+    """查询结果。query: task_key(必填), month 或 batch（二选一）
+
+    - month="YYYY-MM" / "YYYY-MM~YYYY-MM"：按订单创建时间落在该区间查当前结论。
+      （结果表已改成订单号唯一，不能再按「时间区间」列过滤，那列只是"最后碰它的批次区间"）
+    - batch="批次号"：查这一批跑了哪些订单
+    """
     task_key = (request.args.get("task_key") or "").strip()
     month = (request.args.get("month") or "").strip()
-    if not task_key or not month:
-        return jsonify({"ok": False, "msg": "缺少 task_key 或 month"}), 400
+    batch = (request.args.get("batch") or "").strip()
+    if not task_key:
+        return jsonify({"ok": False, "msg": "缺少 task_key"}), 400
+    if not month and not batch:
+        return jsonify({"ok": False, "msg": "缺少 month 或 batch"}), 400
+
+    conn = get_mw_connection()
+    try:
+        with conn.cursor() as cur:
+            if batch:
+                cur.execute(
+                    "SELECT * FROM ads_analysis_result "
+                    "WHERE 任务ID=%s AND 批次号=%s ORDER BY 健康值 DESC, 订单号",
+                    (task_key, batch))
+            else:
+                try:
+                    start, end_exclusive, _label = parse_range(month)
+                except ValueError as e:
+                    return jsonify({"ok": False, "msg": f"month 格式错误：{e}"}), 400
+                cur.execute(
+                    "SELECT * FROM ads_analysis_result "
+                    "WHERE 任务ID=%s AND 订单创建时间 >= %s AND 订单创建时间 < %s "
+                    "ORDER BY 健康值 DESC, 订单号",
+                    (task_key, start, end_exclusive))
+            rows = cur.fetchall()
+        return jsonify({"ok": True, "data": [_json_row(r) for r in rows], "total": len(rows)})
+    finally:
+        conn.close()
+
+
+def _json_row(row):
+    """把一行 dict 里的 datetime/date 转成本地时间字符串。
+
+    Flask 默认会把 datetime 序列化成 RFC822 的 GMT 串（"Tue, 01 Dec 2026 16:42:09 GMT"），
+    浏览器 new Date() 会按 +8 时区再转一次，界面上就变成 00:42 —— 比真实时间晚了 8 小时。
+    这里统一输出本机时区的 "YYYY-MM-DD HH:MM:SS"。
+    """
+    if not row:
+        return row
+    out = {}
+    for k, v in row.items():
+        if isinstance(v, datetime):
+            out[k] = v.strftime("%Y-%m-%d %H:%M:%S")
+        elif isinstance(v, date):
+            out[k] = v.strftime("%Y-%m-%d")
+        else:
+            out[k] = v
+    return out
+
+
+@bp.route("/analysis/progress", methods=["GET"])
+def get_progress():
+    """查批次进度（前端轮询）。query: batch（批次号）或 latest=1&task_key=..."""
+    batch = (request.args.get("batch") or "").strip()
+    task_key = (request.args.get("task_key") or "").strip()
+
+    conn = get_mw_connection()
+    try:
+        with conn.cursor() as cur:
+            if batch:
+                cur.execute("SELECT * FROM analysis_batch WHERE 批次号=%s", (batch,))
+                row = cur.fetchone()
+            else:
+                cur.execute("SELECT * FROM analysis_batch "
+                            "WHERE 任务ID=%s ORDER BY id DESC LIMIT 1", (task_key,))
+                row = cur.fetchone()
+        if not row:
+            return jsonify({"ok": False, "msg": "批次不存在"}), 404
+        return jsonify({"ok": True, "data": _json_row(row)})
+    finally:
+        conn.close()
+
+
+@bp.route("/analysis/batches", methods=["GET"])
+def list_batches():
+    """批次列表（运行历史，可点开看详情）。query: task_key(可选), limit"""
+    task_key = (request.args.get("task_key") or "").strip()
+    try:
+        limit = min(int(request.args.get("limit", 50)), 200)
+    except ValueError:
+        limit = 50
+
+    conn = get_mw_connection()
+    try:
+        with conn.cursor() as cur:
+            if task_key:
+                cur.execute("SELECT * FROM analysis_batch WHERE 任务ID=%s "
+                            "ORDER BY id DESC LIMIT %s", (task_key, limit))
+            else:
+                cur.execute("SELECT * FROM analysis_batch ORDER BY id DESC LIMIT %s", (limit,))
+            rows = cur.fetchall()
+        return jsonify({"ok": True, "data": [_json_row(r) for r in rows]})
+    finally:
+        conn.close()
+
+
+@bp.route("/analysis/exceptions", methods=["GET"])
+def list_exceptions():
+    """异常工作台：全库所有 ≤70 分订单（订单号唯一，不按任务/区间组织）。
+
+    query: 可选 market / consultant / reason / limit
+    返回 {rows, total, by_reason, by_market}，前端用来做筛选条。
+    """
+    market = (request.args.get("market") or "").strip()
+    consultant = (request.args.get("consultant") or "").strip()
+    reason = (request.args.get("reason") or "").strip()
+    try:
+        limit = min(int(request.args.get("limit", 500)), 2000)
+    except ValueError:
+        limit = 500
+
+    conds = ["健康值 <= %s"]
+    args = [HEALTH_THRESHOLD]
+    if market:
+        conds.append("归属市场=%s")
+        args.append(market)
+    if consultant:
+        conds.append("健康顾问=%s")
+        args.append(consultant)
+    if reason:
+        conds.append("健康值原因 LIKE %s")
+        args.append("%" + reason + "%")
+    where = " AND ".join(conds)
 
     conn = get_mw_connection()
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT * FROM ads_analysis_result "
-                "WHERE 任务ID=%s AND 时间区间=%s ORDER BY 健康值 DESC, 订单号",
-                (task_key, month))
+                "SELECT 订单号, 健康顾问, 归属市场, 购买属性, 健康值, 健康值原因, "
+                "       是否人工干预, 买家姓名, 订单创建时间, 商品名称, 批次号 "
+                "FROM ads_analysis_result WHERE " + where +
+                " ORDER BY 健康值 ASC, 订单创建时间 DESC LIMIT %s",
+                args + [limit])
             rows = cur.fetchall()
-        return jsonify({"ok": True, "data": rows, "total": len(rows)})
+            cur.execute("SELECT COUNT(*) c FROM ads_analysis_result WHERE 健康值 <= %s",
+                        (HEALTH_THRESHOLD,))
+            total = int(cur.fetchone()["c"])
+            # 原因按「主因」归类，而不是按完整原因串分组 ——
+            # 「顾问离职+花名册冲突+自购唯一命中」这类会碎成几十个标签，筛选条没法用。
+            cur.execute(
+                "SELECT 健康值原因 FROM ads_analysis_result WHERE 健康值 <= %s",
+                (HEALTH_THRESHOLD,))
+            kind_cnt = {}
+            for x in cur.fetchall():
+                k = _reason_kind(x["健康值原因"])
+                kind_cnt[k] = kind_cnt.get(k, 0) + 1
+            by_reason = [{"原因": k, "数": v}
+                         for k, v in sorted(kind_cnt.items(), key=lambda kv: -kv[1])]
+            cur.execute(
+                "SELECT 归属市场 AS m, COUNT(*) c FROM ads_analysis_result "
+                "WHERE 健康值 <= %s GROUP BY 归属市场 ORDER BY c DESC", (HEALTH_THRESHOLD,))
+            by_market = [{"市场": x["m"] or "（空）", "数": int(x["c"])} for x in cur.fetchall()]
+        return jsonify({"ok": True, "data": {
+            "rows": [_json_row(r) for r in rows], "total": total, "matched": len(rows),
+            "by_reason": by_reason, "by_market": by_market}})
     finally:
         conn.close()
 
@@ -670,7 +960,7 @@ def sync_status():
                 "SELECT 维度类型, 文件名, 文件修改时间, 行数, 状态, created_at "
                 "FROM log_sync ORDER BY id DESC LIMIT 20")
             rows = cur.fetchall()
-        return jsonify({"ok": True, "data": rows})
+        return jsonify({"ok": True, "data": [_json_row(r) for r in rows]})
     finally:
         conn.close()
 
@@ -738,21 +1028,24 @@ def sources_overview():
             ticket_mn, ticket_mx = _fmt_t(t["mn"]), _fmt_t(t["mx"])
             youzan_mn, youzan_mx = _fmt_t(y["mn"]), _fmt_t(y["mx"])
 
+            # 数据最新日期：这个源里数据本身覆盖到哪一天（不是同步时间）
             data = [
                 {"表名": "dim_person", "名称": "人员主档（花名册）", "行数": roster_count,
-                 "统计": roster_stats, "同步": _sync("花名册")},
+                 "统计": roster_stats, "同步": _sync("花名册"), "最新日期": "—"},
                 {"表名": "dim_goods_dict", "名称": "商品字典", "行数": goods_count,
-                 "统计": [{"k": "一级分类数", "v": goods_cat}], "同步": _sync("商品字典")},
+                 "统计": [{"k": "一级分类数", "v": goods_cat}], "同步": _sync("商品字典"),
+                 "最新日期": "—"},
                 {"表名": "dim_ticket", "名称": "线下小票", "行数": ticket_count,
                  "统计": [{"k": "时间范围", "v": f"{ticket_mn} ~ {ticket_mx}"},
-                          {"k": "唯一手机号", "v": int(t["p"])}], "同步": _sync("小票")},
+                          {"k": "唯一手机号", "v": int(t["p"])}], "同步": _sync("小票"),
+                 "最新日期": ticket_mx},
                 {"表名": "ods_youzan_order", "名称": "有赞订单", "行数": youzan_count,
                  "统计": [{"k": "时间范围", "v": f"{youzan_mn} ~ {youzan_mx}"},
                           {"k": "已完成", "v": yz_st.get("已完成", 0)},
                           {"k": "已关闭", "v": yz_st.get("已关闭", 0)},
                           {"k": "待发货", "v": yz_st.get("待发货", 0)},
                           {"k": "已发货", "v": yz_st.get("已发货", 0)}],
-                 "同步": _sync("有赞订单")},
+                 "同步": _sync("有赞订单"), "最新日期": youzan_mx},
             ]
         return jsonify({"ok": True, "data": data})
     finally:
@@ -788,26 +1081,38 @@ def run_log():
                 "ORDER BY r.id DESC LIMIT %s",
                 args + [limit])
             rows = cur.fetchall()
-        return jsonify({"ok": True, "data": rows})
+        return jsonify({"ok": True, "data": [_json_row(r) for r in rows]})
     finally:
         conn.close()
 
 
 @bp.route("/analysis/download", methods=["GET"])
 def download_result():
-    """下载某任务某区间明细总表（CSV，10 列固定顺序 + 脱敏）。"""
+    """下载某任务某区间明细总表（CSV，10 列固定顺序 + 脱敏）。
+
+    query: task_key, month 或 batch
+    """
     task_key = (request.args.get("task_key") or "").strip()
     month = (request.args.get("month") or "").strip()
-    if not task_key or not month:
-        return jsonify({"ok": False, "msg": "缺少 task_key 或 month"}), 400
+    batch = (request.args.get("batch") or "").strip()
+    if not task_key or (not month and not batch):
+        return jsonify({"ok": False, "msg": "缺少 task_key 或 month/batch"}), 400
 
     conn = get_mw_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute(
-                "SELECT * FROM ads_analysis_result "
-                "WHERE 任务ID=%s AND 时间区间=%s ORDER BY 健康顾问, 订单号",
-                (task_key, month))
+            if batch:
+                cur.execute(
+                    "SELECT * FROM ads_analysis_result "
+                    "WHERE 任务ID=%s AND 批次号=%s ORDER BY 健康顾问, 订单号",
+                    (task_key, batch))
+            else:
+                start, end_exclusive, _label = parse_range(month)
+                cur.execute(
+                    "SELECT * FROM ads_analysis_result "
+                    "WHERE 任务ID=%s AND 订单创建时间 >= %s AND 订单创建时间 < %s "
+                    "ORDER BY 健康顾问, 订单号",
+                    (task_key, start, end_exclusive))
             rows = cur.fetchall()
     finally:
         conn.close()

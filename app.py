@@ -19,7 +19,7 @@ api/distribute.py。本文件只用 `from api.distribute import *` 重导出
 import socket
 import threading
 
-from flask import Flask, render_template
+from flask import Flask, jsonify, render_template
 
 from api.analysis import bp as analysis_bp
 from api.collect import bp as collect_bp
@@ -38,6 +38,49 @@ app.register_blueprint(distribute_bp, url_prefix="/api")
 app.register_blueprint(analysis_bp, url_prefix="/api")
 
 app.config["MAX_CONTENT_LENGTH"] = 512 * 1024 * 1024  # 最大 512MB
+
+
+# ---------------------------------------------------------------------------
+# 探活：前端「服务心跳」打这个，而不是拿「上次同步时间」冒充
+# ---------------------------------------------------------------------------
+@app.route("/api/health")
+def health():
+    """返回进程存活 + memberworkbench 连通性 + data-converter 存活。"""
+    from db.memberworkbench import get_mw_connection
+
+    db_ok, db_msg = False, ""
+    try:
+        conn = get_mw_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1 AS ok")
+                cur.fetchone()
+            db_ok = True
+        finally:
+            conn.close()
+    except Exception as e:
+        db_msg = str(e)[:200]
+
+    dc_ok = False
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(1.0)
+        dc_ok = s.connect_ex(("127.0.0.1", 51978)) == 0
+        s.close()
+    except Exception:
+        dc_ok = False
+
+    from datetime import datetime
+    return jsonify({
+        "ok": True,
+        "data": {
+            "app": True,
+            "db": db_ok,
+            "db_error": db_msg,
+            "data_converter": dc_ok,
+            "checked_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        },
+    })
 
 
 # ---------------------------------------------------------------------------

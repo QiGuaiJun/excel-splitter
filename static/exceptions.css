@@ -1,0 +1,77 @@
+/* -*- coding: utf-8 -*- */
+/* 异常工作台模块样式 —— 全库 ≤70 分订单一处处理 */
+
+.ex-wrap{display:flex;flex-direction:column;gap:14px}
+
+/* 顶部四个指标 */
+.ex-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.ex-kpi{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.ex-kpi .l{font-size:12px;color:var(--sub);margin-bottom:6px}
+.ex-kpi .n{font-size:26px;font-weight:800;letter-spacing:-.5px;line-height:1;color:var(--ink)}
+.ex-kpi .n small{font-size:12px;font-weight:400;color:var(--faint);margin-left:3px}
+.ex-kpi.err .n{color:#ff3b30}
+.ex-kpi.ok .n{color:#34c759}
+.ex-kpi .bar{height:4px;border-radius:3px;background:#ececf0;margin-top:10px;overflow:hidden}
+.ex-kpi .bar i{display:block;height:100%;border-radius:3px;background:#34c759}
+
+/* 筛选条 */
+.ex-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff;border:1px solid var(--line);
+  border-radius:14px;padding:11px 15px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.ex-filters .ex-flabel{font-size:12px;color:var(--faint);margin-right:2px}
+.ex-chip{font-size:12.5px;color:#6e6e73;background:#ececf0;padding:5px 11px;border-radius:12px;cursor:pointer;
+  border:none;font-family:inherit;transition:background .15s}
+.ex-chip:hover{background:#e3e3e8}
+.ex-chip.on{background:rgba(255,59,48,.11);color:#ff3b30;font-weight:600}
+.ex-chip.ok.on{background:rgba(52,199,89,.13);color:#248a3d}
+.ex-filters .spacer{flex:1}
+.ex-filters .ex-tip{font-size:11.5px;color:var(--faint)}
+
+/* 表格 */
+.ex-card{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.ex-card-head{display:flex;align-items:center;gap:10px;padding:13px 16px 10px}
+.ex-card-head h3{font-size:14px;font-weight:700;margin:0}
+.ex-card-head .fn{font-size:11.5px;color:var(--faint)}
+.ex-card-head .spacer{flex:1}
+.ex-card-head .cnt{font-size:11.5px;color:#ff3b30;background:rgba(255,59,48,.1);padding:3px 9px;border-radius:12px;font-weight:700}
+
+.ex-table{width:100%;border-collapse:collapse}
+.ex-table th{background:#fafafc;text-align:left;font-size:11.5px;color:var(--faint);font-weight:600;
+  padding:9px 16px;border-top:1px solid #f0f0f3;border-bottom:1px solid #f0f0f3;white-space:nowrap}
+.ex-table td{padding:10px 16px;border-bottom:1px solid #f5f5f7;font-size:12.5px;vertical-align:middle}
+.ex-table tr:last-child td{border-bottom:none}
+.ex-table tbody tr:hover{background:#fafafc}
+.ex-order{font-family:"SF Mono",Consolas,monospace;font-size:11.5px;color:#6e6e73}
+.ex-hp{display:inline-block;padding:2px 9px;border-radius:9px;font-size:11.5px;font-weight:700}
+.ex-hp.s60{background:rgba(255,59,48,.11);color:#ff3b30}
+.ex-hp.s80{background:rgba(255,159,10,.13);color:#c77700}
+.ex-hp.s100{background:rgba(52,199,89,.12);color:#248a3d}
+.ex-reason{color:#6e6e73;font-size:12px;line-height:1.5}
+.ex-reason .ev{color:#a1a1a6}
+.ex-btn{font-size:11.5px;color:#0a84ff;background:rgba(10,132,255,.09);border:none;padding:5px 11px;
+  border-radius:8px;font-weight:600;cursor:pointer;font-family:inherit}
+.ex-btn:hover{background:rgba(10,132,255,.16)}
+.ex-btn.gray{color:#6e6e73;background:#ececf0}
+.ex-btn.gray:hover{background:#e3e3e8}
+.ex-card-foot{display:flex;align-items:center;gap:8px;padding:10px 16px;border-top:1px solid #f0f0f3;background:#fafafc}
+.ex-card-foot .spacer{flex:1}
+.ex-card-foot .ftxt{font-size:11px;color:var(--faint)}
+
+.ex-empty{padding:46px 20px;text-align:center;color:var(--faint);font-size:13px}
+.ex-empty .big{font-size:34px;margin-bottom:10px}
+.ex-loading{padding:36px;text-align:center;color:var(--faint);font-size:13px}
+
+/* 详情抽屉 */
+.ex-drawer-mask{position:fixed;inset:0;background:rgba(0,0,0,.28);display:none;z-index:60}
+.ex-drawer-mask.show{display:block}
+.ex-drawer{position:fixed;top:0;right:0;bottom:0;width:520px;max-width:92vw;background:#fff;z-index:61;
+  box-shadow:-6px 0 28px rgba(0,0,0,.14);display:none;flex-direction:column}
+.ex-drawer.show{display:flex}
+.ex-drawer-head{display:flex;align-items:center;gap:10px;padding:18px 20px;border-bottom:1px solid var(--line)}
+.ex-drawer-head h3{font-size:15px;font-weight:700;margin:0}
+.ex-drawer-head .spacer{flex:1}
+.ex-drawer-body{padding:18px 20px;overflow:auto;flex:1}
+.ex-field{display:flex;gap:12px;padding:9px 0;border-bottom:1px solid #f5f5f7;font-size:13px}
+.ex-field .k{width:92px;color:var(--faint);flex:none}
+.ex-field .v{color:var(--ink);word-break:break-all}
+.ex-field .v.pre{white-space:pre-wrap;line-height:1.6;font-size:12.5px}
+.ex-drawer-foot{padding:14px 20px;border-top:1px solid var(--line);display:flex;gap:10px}

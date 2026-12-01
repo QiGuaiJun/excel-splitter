@@ -11,13 +11,19 @@
     result: null,
     stats: null,
     sync: [],
+    progress: null,      // 当前批次进度
+    lastBatch: "",       // 最近一次运行的批次号
+    snapshot: "",        // 规则快照
   };
 
   const $ = id => document.getElementById(id);
   const esc = s => String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
   function toast(msg, type){
-    if(window.toast){ toast.call(window, msg, type); return; }
+    // 注意：必须用 window.toast 调用，写成 toast.call(...) 会调回本函数自己 → 无限递归
+    if(typeof window.toast === "function" && window.toast !== toast){
+      window.toast.call(window, msg, type); return;
+    }
     const t = document.createElement("div");
     t.className = "toast " + (type||"");
     t.textContent = msg;
@@ -95,7 +101,7 @@
       el.innerHTML = `<span class="an-sync-empty">暂无数据源同步记录（data-converter 未运行或未同步）</span>`;
       return;
     }
-    // 每个维度类型取最新一条
+    // 每个维度类型取最新一条。注意：行数是「本次同步了多少行」，不是「库里现有多少」
     const latest = {};
     A.sync.forEach(s=>{
       const k = s.维度类型 || "未知";
@@ -105,10 +111,19 @@
     const order = {};
     dims.forEach((d,i)=>order[d]=i);
     const items = Object.values(latest).sort((a,b)=>(order[a.维度类型]??99)-(order[b.维度类型]??99));
-    el.innerHTML = `<span class="an-sync-title">🔄 数据源状态</span>` +
+    el.innerHTML = `<span class="an-sync-title">🔄 数据源同步</span>` +
       items.map(s=>{
         const ok = s.状态 === "成功";
-        return `<span class="an-sync-item"><span class="an-sync-dot ${ok?'':'err'}"></span>${esc(s.维度类型)} <b style="color:var(--ink)">${esc(String(s.行数||''))}</b> 行 · ${fmtTime(s.created_at)}</span>`;
+        const pending = s.状态 === "待治理";
+        const lbl = pending ? "文件已变更，待重新治理" : (s.状态 || "—");
+        const dotCls = pending ? "warn" : (ok ? "" : "err");
+        const tip = pending
+          ? "花名册文件已变更，但人员主档由治理流程维护，不会自动写库；需要重新跑一次花名册治理"
+          : "这里是「本次同步的行数」，库里现有多少请到「数据采集」页看";
+        return `<span class="an-sync-item" title="${tip}">
+          <span class="an-sync-dot ${dotCls}"></span>${esc(s.维度类型)}
+          <b style="color:var(--ink)">${esc(String(s.行数||''))}</b> 行
+          · ${esc(lbl)} · ${fmtTime(s.created_at)}</span>`;
       }).join("");
   }
 
@@ -130,7 +145,62 @@
     $("anRangeEnd").value = m;
   };
 
-  /* ---------- 运行分析 ---------- */
+  /* ---------- 运行分析（带进度轮询） ---------- */
+  let pollTimer = null;
+
+  function renderProgress(){
+    const el = $("anProgress");
+    if(!el) return;
+    const p = A.progress;
+    if(!p){ el.innerHTML = ""; return; }
+    const steps = ["源数据体检","加载规则","读取订单","匹配完成","清洗入库","写入结果","完成"];
+    const curIdx = steps.indexOf(p.当前步骤);
+    const alive = p.状态 === "运行中";
+    const rowHtml = steps.map((s,i)=>{
+      let cls = "wait", ic = String(i+1);
+      if(alive){
+        if(curIdx >= 0 && i < curIdx){ cls = "done"; ic = "✓"; }
+        else if(i === curIdx){ cls = "now"; ic = "▶"; }
+      } else if(p.状态 === "成功"){
+        cls = "done"; ic = "✓";
+      } else if(p.状态 === "失败"){
+        if(curIdx >= 0 && i < curIdx){ cls = "done"; ic = "✓"; }
+        else if(i === curIdx){ cls = "now"; ic = "✕"; }
+      }
+      return `<div class="an-step ${cls}"><span class="ic">${ic}</span>${s}</div>`;
+    }).join("");
+    const pct = Number(p.进度||0);
+    const badge = p.状态 === "成功" ? `<span class="an-prog-badge ok">成功</span>`
+      : p.状态 === "失败" ? `<span class="an-prog-badge err">失败</span>`
+      : `<span class="an-prog-badge run">运行中</span>`;
+    el.innerHTML = `
+      <div class="an-prog-card">
+        <div class="an-prog-head">
+          <b>${esc(p.时间区间||"")}</b> ${badge}
+          <span class="spacer"></span>
+          <span class="an-prog-meta">${p.当前步骤||""} · ${pct}% · ${p.耗时秒||0}s</span>
+        </div>
+        <div class="an-steps">${rowHtml}</div>
+        <div class="an-track"><i style="width:${pct}%"></i></div>
+        ${p.错误信息 ? `<div class="an-prog-err">失败原因：${esc(p.错误信息)}</div>` : ""}
+        ${p.规则快照 ? `<div class="an-prog-snap">规则快照：${esc(p.规则快照)}</div>` : ""}
+      </div>`;
+  }
+
+  function stopPoll(){
+    if(pollTimer){ clearInterval(pollTimer); pollTimer = null; }
+  }
+
+  async function pollOnce(batchNo){
+    if(!batchNo) return null;   // 还没拿到批次号时不要发请求（会 404 刷错误）
+    try{
+      const r = await fetch(`/api/analysis/progress?batch=${encodeURIComponent(batchNo)}`);
+      const j = await r.json();
+      if(j.ok){ A.progress = j.data; renderProgress(); return j.data; }
+    }catch(e){ /* 忽略单次失败 */ }
+    return null;
+  }
+
   window.AN_run = async function(taskKey){
     const s = ($("anRangeStart")||{}).value || "";
     const e = ($("anRangeEnd")||{}).value || "";
@@ -139,6 +209,17 @@
     const month = (s === e) ? s : `${s}~${e}`;
     const btn = event && event.target;
     if(btn){ btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 分析中…'; }
+
+    // 先建一个「准备中」的本地进度，让用户立刻看到
+    A.progress = {时间区间: month, 当前步骤: "启动", 进度: 2, 状态: "运行中", 耗时秒: 0};
+    renderProgress();
+    stopPoll();
+    let curBatch = "";
+    pollTimer = setInterval(async ()=>{
+      const p = await pollOnce(curBatch);
+      if(p && (p.状态 === "成功" || p.状态 === "失败")) stopPoll();
+    }, 800);
+
     try{
       const r = await fetch("/api/analysis/run", {
         method:"POST",
@@ -146,17 +227,24 @@
         body: JSON.stringify({task_key: taskKey, month})
       });
       const j = await r.json();
+      // 接口返回是 {ok, data:{batch_no,...}}，批次号在 data 里，不在顶层
+      if(j.data && j.data.batch_no) curBatch = j.data.batch_no;
       if(j.ok){
         A.curTask = taskKey;
         A.curRangeStart = s; A.curRangeEnd = e;
         A.stats = j.data.stats;
-        toast(`分析完成：共 ${j.data.rows} 单`, "ok");
+        A.lastBatch = j.data.batch_no;
+        A.snapshot = j.data.snapshot;
+        if(j.data.batch_no) await pollOnce(j.data.batch_no);
+        toast(`分析完成：共 ${j.data.rows} 单 · 耗时 ${j.data.elapsed_sec}s`, "ok");
         await loadResult();
       } else {
+        if(j.batch_no) await pollOnce(j.batch_no);
         toast(j.msg || "分析失败", "err");
       }
     }catch(e){ toast("网络错误："+e.message, "err"); }
     finally{
+      stopPoll();
       if(btn){ btn.disabled = false; btn.innerHTML = '▶ 开始分析'; }
       loadTasks(); // 刷新最后运行时间
     }
@@ -283,7 +371,7 @@
   }
 
   /* ---------- 初始化 ---------- */
-  function init(){
+  async function init(){
     const m = currentMonthStr();
     A.curRangeStart = m;
     A.curRangeEnd = m;
@@ -292,6 +380,14 @@
     if(e) e.value = m;
     loadTasks();
     loadSync();
+    // 进来先看看最近一次批次是什么状态（可能是失败/中断，需要让用户看见）
+    try{
+      const r = await fetch("/api/analysis/progress?task_key=jfqjg");
+      if(r.ok){
+        const j = await r.json();
+        if(j.ok && j.data){ A.progress = j.data; renderProgress(); }
+      }
+    }catch(e2){ /* 没有历史批次也很正常 */ }
   }
 
   if(document.readyState === "loading"){

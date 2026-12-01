@@ -22,7 +22,9 @@ from api.analysis import (
     HEALTH_ROSTER_CONFLICT,
     HEALTH_SELF_UNIQUE,
     _build_row,
+    _json_row,
     _pick_roster,
+    _reason_kind,
     clean_phone,
     mask_phone,
     merge_health,
@@ -233,3 +235,55 @@ class TestRosterRecordShape:
         rec = {"部门": "湖州商务商超部", "市场": ""}
         market = (rec.get("市场") or "").strip() or rec["部门"]
         assert market == "湖州商务商超部"
+
+
+class TestReasonKind:
+    """_reason_kind 把长串健康值原因归成筛选条上的主因。
+
+    顺序很重要：一单可能同时「无法归属 + 手机号脏」，筛选条应该落在更严重的
+    「无法归属」上，否则 38 条无法归属会被拆散到十几个小类里。
+    """
+
+    def test_unmatched_wins_over_everything(self):
+        assert _reason_kind("无法归属+手机号脏") == "无法归属"
+
+    def test_resigned_wins_over_conflict(self):
+        assert _reason_kind("顾问离职+花名册冲突+自购唯一命中") == "顾问离职"
+
+    def test_conflict_wins_over_multi(self):
+        assert _reason_kind("花名册冲突+多顾问最近一单") == "花名册冲突"
+
+    def test_single_kinds(self):
+        assert _reason_kind("多顾问最近一单") == "多顾问"
+        assert _reason_kind("收货人手机号兜底") == "收货人兜底"
+        assert _reason_kind("手机号脏") == "手机号脏"
+        assert _reason_kind("号码归属存疑") == "号码归属存疑"
+
+    def test_unknown_and_empty_go_to_other(self):
+        assert _reason_kind("自购唯一命中") == "其他"
+        assert _reason_kind("") == "其他"
+        assert _reason_kind(None) == "其他"
+
+
+class TestJsonRow:
+    """_json_row：datetime 必须落成本地时间字符串。
+
+    Flask 默认把 datetime 序列化成 RFC822 的 GMT 串（"... GMT"），浏览器
+    new Date() 再按本机时区转一次，界面时间会比真实时间晚 8 小时。之前
+    运行历史显示「2026-12-02 00:42」而实际是「2026-12-01 16:42」就是这个原因。
+    """
+
+    def test_datetime_becomes_local_string(self):
+        import datetime as _dt
+        row = {"开始时间": _dt.datetime(2026, 12, 1, 16, 42, 9), "id": 3}
+        out = _json_row(row)
+        assert out["开始时间"] == "2026-12-01 16:42:09"
+        assert out["id"] == 3
+
+    def test_date_becomes_plain_date(self):
+        import datetime as _dt
+        assert _json_row({"d": _dt.date(2026, 11, 30)})["d"] == "2026-11-30"
+
+    def test_none_and_empty(self):
+        assert _json_row(None) is None
+        assert _json_row({"a": None, "b": "x"}) == {"a": None, "b": "x"}

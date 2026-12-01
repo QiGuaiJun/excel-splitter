@@ -10,6 +10,7 @@
 .an-syncbar .an-sync-item{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .an-syncbar .an-sync-dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
 .an-syncbar .an-sync-dot.err{background:var(--err)}
+.an-syncbar .an-sync-dot.warn{background:var(--gold)}
 .an-syncbar .an-sync-empty{color:var(--faint)}
 
 .an-rangebar{
