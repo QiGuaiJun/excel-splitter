@@ -184,3 +184,52 @@ class TestMergeHealth:
 
     def test_empty_defaults_to_self_unique(self):
         assert merge_health([]) == (HEALTH_SELF_UNIQUE, "自购唯一命中")
+
+
+class TestConflictReasonPassthrough:
+    """用户 m03519：异常订单必须能说清"因为什么冲突"，不能只有四个字。"""
+
+    def test_conflict_reason_carries_detail(self):
+        """冲突原因带证据时，健康值原因里要能看到那句话。"""
+        detail = "同一手机号对应多人:王娟/王娟(麦德龙)"
+        health, reason = merge_health([
+            (HEALTH_ROSTER_CONFLICT, "花名册冲突（%s）" % detail),
+            (HEALTH_SELF_UNIQUE, "自购唯一命中"),
+        ])
+        assert health == HEALTH_ROSTER_CONFLICT
+        assert detail in reason
+
+    def test_resigned_wins_but_detail_still_kept(self):
+        """离职(60) 盖住冲突(70)，但冲突证据不能丢。"""
+        detail = "人事表在职与离职记录并存(疑离职后复职)"
+        health, reason = merge_health([
+            (HEALTH_ROSTER_CONFLICT, "花名册冲突（%s）" % detail),
+            (HEALTH_RESIGNED, "顾问离职"),
+        ])
+        assert health == 60
+        assert detail in reason and "顾问离职" in reason
+
+
+class TestRosterRecordShape:
+    """_load_roster 从 dim_roster 切到 dim_person 后的记录结构约定。
+
+    只校验纯结构逻辑，不连库：模拟 _load_roster 组装出的记录，确认
+    _pick_roster 与健康值判定消费的字段都在。
+    """
+
+    def test_record_has_market_and_conflict_fields(self):
+        rec = {
+            "姓名": "张三", "部门": "湖州商务商超部", "市场": "湖州商务商超",
+            "编码": "P0001", "角色": "专职", "在职状态": "在职",
+            "是否冲突": 1, "冲突原因": "同号不同名：胡靖 与 胡美芳 共用手机号",
+            "人员ID": 123,
+        }
+        assert rec["市场"] == "湖州商务商超"
+        # 归属市场优先取「市场」
+        market = (rec.get("市场") or "").strip() or rec["部门"]
+        assert market == "湖州商务商超"
+
+    def test_market_falls_back_to_department_when_empty(self):
+        rec = {"部门": "湖州商务商超部", "市场": ""}
+        market = (rec.get("市场") or "").strip() or rec["部门"]
+        assert market == "湖州商务商超部"

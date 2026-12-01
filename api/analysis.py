@@ -129,12 +129,51 @@ def merge_health(flags):
 # 数据读取（一次拉进内存）
 # ---------------------------------------------------------------------------
 def _load_roster(cur):
-    """dim_roster -> ({手机号: [记录...]}, {姓名: 在职状态})，只收 11 位干净手机号。"""
+    """dim_person（+dim_person_phone）-> ({手机号: [记录...]}, {姓名: 在职状态})。
+
+    数据源自 2026-12-01 起从旧的 dim_roster 切到治理后的 dim_person：
+    - 一人多号：经 dim_person_phone 展开，同一个人的多个号都指向同一份记录；
+    - 冲突信息：带上是否冲突 / 待裁决冲突数 / 冲突原因（用于健康值 70 与异常说明）；
+    - 在职状态缺失的人，status_by_name 里记空串，不参与"离职"降级判断。
+    """
     roster = defaultdict(list)
     status_by_name = {}
+
+    # 只有「仍未裁决」的冲突才算真冲突；用户已裁决过的一律不再降级
+    # （同名多人里 112 条是用户确认"确实是两个人"，属已解决，不该报冲突）。
+    conflict_cnt = defaultdict(int)
+    conflict_txt = defaultdict(list)
     cur.execute(
-        "SELECT 手机号码, 员工姓名, 所在部门, 岗位编码, 岗位角色, 在职状态, 是否冲突 "
-        "FROM dim_roster"
+        "SELECT 涉及人员ID, 冲突类型, 冲突详情 FROM dim_person_conflict "
+        "WHERE 待裁决 = 1"
+    )
+    for r in cur.fetchall():
+        pid = r["涉及人员ID"]
+        conflict_cnt[pid] += 1
+        if len(conflict_txt[pid]) < 2:
+            conflict_txt[pid].append(
+                "%s：%s" % (r["冲突类型"] or "", (r["冲突详情"] or "")[:120])
+            )
+
+    # 「号码归属存疑」（用户判"以主档为准"、无法确认辅助表那侧是否真错）单独标出来，
+    # 命中的订单按冲突同档处理，但原因写明"号码归属存疑"，便于用户区分。
+    doubt_txt = {}
+    try:
+        cur.execute(
+            "SELECT 识别姓名, 原话 FROM cfg_person_decision "
+            "WHERE 置信度 = '疑似' AND 规则类型 = '号码归属'"
+        )
+        for r in cur.fetchall():
+            nm = (r["识别姓名"] or "").strip()
+            if nm:
+                doubt_txt[nm] = "号码归属存疑：" + (r["原话"] or "")[:100]
+    except Exception:
+        doubt_txt = {}
+
+    cur.execute(
+        "SELECT p.id, p.员工姓名, p.所在部门, p.归属市场, p.岗位编码, p.岗位角色, "
+        "       p.在职状态, ph.手机号 "
+        "FROM dim_person p LEFT JOIN dim_person_phone ph ON ph.人员ID = p.id"
     )
     for r in cur.fetchall():
         name = (r["员工姓名"] or "").strip()
@@ -143,13 +182,20 @@ def _load_roster(cur):
             # 同一个人有多条时，只要有一条"在职"就算在职
             if status_by_name.get(name) != "在职":
                 status_by_name[name] = st
-        p, dirty = clean_phone(r["手机号码"])
+        p, dirty = clean_phone(r["手机号"])
         if dirty:
             continue
+        pid = r["id"]
+        reasons = list(conflict_txt.get(pid, []))
+        if name in doubt_txt:
+            reasons.append(doubt_txt[name])
         roster[p].append({
-            "姓名": r["员工姓名"], "部门": r["所在部门"],
+            "姓名": r["员工姓名"], "部门": r["所在部门"], "市场": r["归属市场"],
             "编码": r["岗位编码"], "角色": r["岗位角色"],
-            "在职状态": r["在职状态"], "是否冲突": int(r["是否冲突"] or 0),
+            "在职状态": r["在职状态"],
+            "是否冲突": 1 if reasons else 0,
+            "冲突原因": "；".join(reasons),
+            "人员ID": pid,
         })
     return roster, status_by_name
 
@@ -334,7 +380,8 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None):
             conflict = len(matched) > 1 or any(m["是否冲突"] for m in matched)
             rec = _pick_roster(matched)
             consultant = rec["姓名"]
-            market = rec["部门"]
+            # 归属市场优先取治理后的「归属市场」，为空才回落部门
+            market = (rec.get("市场") or "").strip() or rec["部门"]
             code = rec["编码"]
             is_resigned = rec["在职状态"] == "离职"
 
@@ -343,7 +390,10 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None):
             # 旧逻辑是 if/elif 只取一个，"既离职又冲突"会被冲突(70)盖住离职(60)。
             flags = []
             if conflict:
-                flags.append((HEALTH_ROSTER_CONFLICT, "花名册冲突"))
+                # 用户 m03519：不能只写「花名册冲突」四个字，要带具体证据
+                detail = (rec.get("冲突原因") or "").strip()
+                flags.append((HEALTH_ROSTER_CONFLICT,
+                              "花名册冲突（%s）" % detail if detail else "花名册冲突"))
             if is_resigned:
                 flags.append((HEALTH_RESIGNED, "顾问离职"))
             if source == "收货人":
