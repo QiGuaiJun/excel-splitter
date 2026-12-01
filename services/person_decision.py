@@ -249,7 +249,7 @@ def apply_decisions(cur, decisions=None, dry=False):
                 continue
         tid = tids[0]
         if holder and holder["人员ID"] == tid:
-            stat["号码归属"] += 1     # 已正确
+            stat["已正确"] = stat.get("已正确", 0) + 1   # 号码已在正确的人名下，不需要再动
             continue
         if dry:
             stat["号码归属"] += 1

@@ -251,12 +251,13 @@ class TestApplyDecisions:
         assert cur.logs, "合并必须留痕"
 
     def test_number_ownership_moves_phone(self):
+        # 号码当前挂在「森山铁皮-何雅平」名下，用户判给「何雅平」→ 应搬过去
         cur = WriteCursor(
             [
                 {"id": 1, "员工姓名": "何雅平", "在职状态": "在职"},
                 {"id": 2, "员工姓名": "森山铁皮-何雅平", "在职状态": "在职"},
             ],
-            [(1, "13616713008")],
+            [(2, "13616713008")],
         )
         stat = apply_decisions(cur, [
             D(规则类型="号码归属", 识别姓名="森山铁皮-何雅平",
@@ -265,6 +266,20 @@ class TestApplyDecisions:
         assert stat["号码归属"] == 1
         holders = [pid for pid, ph in cur.phones if ph == "13616713008"]
         assert holders == [1]
+
+    def test_number_ownership_noop_when_already_correct(self):
+        # 号码已经在目标人名下：不能重复搬，也不能算成一次「修改」，否则每轮重放都会写一条日志
+        cur = WriteCursor(
+            [{"id": 1, "员工姓名": "何雅平", "在职状态": "在职"}],
+            [(1, "13616713008")],
+        )
+        stat = apply_decisions(cur, [
+            D(规则类型="号码归属", 识别姓名="何雅平",
+              识别手机号="13616713008", 目标值="何雅平"),
+        ])
+        assert stat["号码归属"] == 0
+        assert stat.get("已正确") == 1
+        assert not cur.logs, "号码已经正确时不应再写改动日志"
 
     def test_status_updates_and_leaves_trace(self):
         cur = WriteCursor([{"id": 5, "员工姓名": "余冬花", "在职状态": "在职"}],
