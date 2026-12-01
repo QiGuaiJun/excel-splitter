@@ -160,7 +160,7 @@
         <td>${esc(r.购买属性 || "—")}</td>
         <td><span class="ex-hp ${hpClass(r.健康值)}">${r.健康值}</span></td>
         <td class="ex-reason">${esc(reason)}</td>
-        <td>${fmtTime(r.订单创建时间)}</td>
+        <td class="ex-time">${fmtTime(r.订单创建时间)}</td>
         <td><button class="ex-btn" onclick="EX_open('${esc(r.订单号)}')">处理</button></td>
       </tr>`;
     }).join("");
@@ -175,7 +175,7 @@
         <table class="ex-table">
           <thead><tr>
             <th style="width:186px">订单号</th><th>健康顾问</th><th>归属市场</th><th>属性</th>
-            <th style="width:66px">健康值</th><th>原因（证据链）</th><th style="width:120px">订单时间</th><th style="width:70px"></th>
+            <th style="width:66px">健康值</th><th>原因（证据链）</th><th style="width:132px">订单时间</th><th style="width:74px"></th>
           </tr></thead>
           <tbody>${rows}</tbody>
         </table>
