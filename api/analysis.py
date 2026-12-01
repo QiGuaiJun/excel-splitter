@@ -482,7 +482,8 @@ def run_analysis():
     try:
         with conn.cursor() as cur:
             # 源数据体检：确认关键表存在
-            for t in ("ods_youzan_order", "dim_goods_dict", "dim_roster", "dim_ticket"):
+            for t in ("ods_youzan_order", "dim_goods_dict", "dim_person", "dim_person_phone",
+                      "dim_ticket"):
                 cur.execute(
                     "SELECT COUNT(*) AS cnt FROM information_schema.tables "
                     "WHERE table_schema='memberworkbench' AND table_name=%s", (t,))
@@ -692,12 +693,13 @@ def sources_overview():
                     "FROM log_sync WHERE 维度类型=%s ORDER BY id DESC LIMIT 1", (dim,))
                 return cur.fetchone()
 
-            # 花名册
-            cur.execute("SELECT 在职状态, COUNT(*) AS c FROM dim_roster GROUP BY 在职状态")
+            # 花名册（2026-12-01 起读治理后的 dim_person，不再是旧的 dim_roster）
+            cur.execute("SELECT 在职状态, COUNT(*) AS c FROM dim_person GROUP BY 在职状态")
             roster_st = {r["在职状态"] or "空": int(r["c"]) for r in cur.fetchall()}
             roster_stats = [{"k": "在职", "v": roster_st.get("在职", 0)},
-                            {"k": "离职", "v": roster_st.get("离职", 0)}]
-            roster_count = _count("dim_roster")
+                            {"k": "离职", "v": roster_st.get("离职", 0)},
+                            {"k": "状态待定", "v": roster_st.get("空", 0)}]
+            roster_count = _count("dim_person")
 
             # 商品字典
             cur.execute("SELECT COUNT(DISTINCT 一级分类) AS c FROM dim_goods_dict")
@@ -735,7 +737,7 @@ def sources_overview():
             youzan_mn, youzan_mx = _fmt_t(y["mn"]), _fmt_t(y["mx"])
 
             data = [
-                {"表名": "dim_roster", "名称": "员工花名册", "行数": roster_count,
+                {"表名": "dim_person", "名称": "人员主档（花名册）", "行数": roster_count,
                  "统计": roster_stats, "同步": _sync("花名册")},
                 {"表名": "dim_goods_dict", "名称": "商品字典", "行数": goods_count,
                  "统计": [{"k": "一级分类数", "v": goods_cat}], "同步": _sync("商品字典")},

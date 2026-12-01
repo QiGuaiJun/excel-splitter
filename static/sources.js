@@ -129,7 +129,7 @@
       wrap.innerHTML = `<div class="empty-state"><div class="big">📂</div>暂无数据源</div>`;
       return;
     }
-    const ICONS = {"dim_roster":"👥","dim_goods_dict":"🏷️","dim_ticket":"🧾","ods_youzan_order":"🛒"};
+    const ICONS = {"dim_person":"👥","dim_roster":"👥","dim_goods_dict":"🏷️","dim_ticket":"🧾","ods_youzan_order":"🛒"};
     const cards = rows.map(r=>{
       const stats = (r.统计||[]).map(s=>`<div class="wh-stat"><div class="n">${esc(s.v)}</div><div class="l">${esc(s.k)}</div></div>`).join("");
       const sync = r.同步;
