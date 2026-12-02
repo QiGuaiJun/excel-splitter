@@ -2,7 +2,7 @@
 """数据分发端到端测试。
 
 合并自根目录历史脚本：
-- test_workbench.py  脱敏 / 拆分 / 脏数据中止
+- test_workbench.py  脱敏 / 拆分 / 脏数据归入「未分类」
 - test_summary.py    汇总（去重 / 求和 / 合计 / 排序 / 双 Sheet）
 - test_four.py       分组别名 / 仅汇总(无明细) / 无分组总计 / 排序
 - test_nogroup.py    无分组维度时仅一行总计
@@ -266,11 +266,12 @@ class TestRegexMaskE2E:
 
 
 # ----------------------------------------------------------------------------
-# 脏数据：拆分列含空 / 多值 -> 整体中止，不生成任何文件
+# 脏数据：拆分列含空 / 多值 -> 归入「未分类」文件，不中止整批
 # ----------------------------------------------------------------------------
 @pytest.mark.integration
-class TestDirtyDataAbort:
-    def test_split_aborts_on_empty_and_multi_value(self, client, out_dir):
+class TestDirtyDataFallback:
+    @staticmethod
+    def _dirty_payload(client, out_dir):
         cols = ["客户姓名", "手机号", "身份证号", "详细地址", "市场", "企微号", "备注"]
         rows = [
             ["张伟", "13812345678", "330782199001011234",
@@ -288,22 +289,49 @@ class TestDirtyDataAbort:
             data={"file": (buf, "dirty.xlsx")},
             content_type="multipart/form-data",
         ).get_json()
-
-        payload = {
+        return {
             "file_id": j["file_id"], "sheet": "好友明细",
             "keep_columns": ["客户姓名", "手机号", "身份证号", "详细地址", "市场"],
-            "mask": {}, "split_column": "市场", "suffix": "测试",
+            "mask": {}, "split_column": "市场", "suffix": "",
             "output_dir": out_dir,
         }
+
+    def test_blank_and_multivalue_go_to_uncategorized_file(self, client, out_dir):
+        """拆分列空白 / 一格多值不应中止整批，而要单独归入「未分类」。"""
+        payload = self._dirty_payload(client, out_dir)
         rd = client.post("/api/split", json=payload).get_json()
-        assert rd["ok"] is False
-        assert rd["aborted"] is True
-        # 中止时不应生成任何文件
-        assert os.listdir(out_dir) == []
-        # 报出 2 条问题
-        assert rd["problem_total"] == 2
-        assert any(p["row"] == 3 and p["reason"] == "拆分字段为空" for p in rd["problems"])
-        assert any("多个值" in p["reason"] for p in rd["problems"])
+        assert rd["ok"] is True, rd
+        assert rd.get("aborted") is not True
+        assert rd["total"] == 2
+        assert rd["rows"] == 3
+        unc = [g for g in rd["groups"] if g["value"] == "未分类"]
+        assert len(unc) == 1 and unc[0]["rows"] == 2
+        # 正常值单独一份
+        normal = [g for g in rd["groups"] if g["value"] == "义乌市场"]
+        assert len(normal) == 1 and normal[0]["rows"] == 1
+        # 两个文件都真实存在
+        assert sorted(os.listdir(out_dir)) == sorted(
+            [g["file"] for g in rd["groups"]]
+        )
+        # 「未分类」文件里确实含空值和多值两行
+        df_unc = pd.read_excel(os.path.join(out_dir, unc[0]["file"]))
+        assert set(df_unc["客户姓名"]) == {"空值", "多值"}
+
+    def test_uncategorized_summary_matches_its_rows(self, client, out_dir):
+        """「未分类」这份的汇总也应基于那两行统计，而不是空集。"""
+        payload = self._dirty_payload(client, out_dir)
+        payload["summary"] = {
+            "enabled": True,
+            "groups": [{"col": "市场"}],
+            "sums": [], "counts": [{"col": "客户姓名"}],
+        }
+        rd = client.post("/api/split", json=payload).get_json()
+        assert rd["ok"] is True, rd
+        unc = [g for g in rd["groups"] if g["value"] == "未分类"][0]
+        assert unc["has_summary"] is True
+        df_sum = pd.read_excel(os.path.join(out_dir, unc["file"]), sheet_name="汇总")
+        # 按市场分组：空值与多值是两个不同的市场值，各 1 行（末行是合计，不算）
+        assert int(df_sum.iloc[:-1, -1].sum()) == 2
 
 
 # ----------------------------------------------------------------------------

@@ -134,6 +134,24 @@ def _is_multi_value(v: str):
     return len(parts) > 1
 
 
+UNCATEGORIZED = "未分类"
+
+
+def _split_buckets(df, col):
+    """按拆分列分桶：空白 / 一格多值的行归入「未分类」。
+
+    历史行为是遇到这类行整批中止、逼用户回原表改。实际用下来（如按「归属市场」
+    拆分时那批无法归属的订单市场为空）个别空值就卡住整批，代价太大。现按用户
+    决策改为单独成文件：既不丢数据，也不会因个别脏行卡住整批。
+    返回 (buckets: Series, dirty_count: int)。
+    """
+    s = df[col].astype(str)
+    blank = s.str.strip().isin(["", "nan", "None", "<NA>"]) | df[col].isna()
+    multi = s.map(_is_multi_value)
+    dirty = blank | multi
+    return df[col].astype(object).where(~dirty, UNCATEGORIZED), int(dirty.sum())
+
+
 def _to_num(s: pd.Series) -> pd.Series:
     """把 '￥1,200.50元' 之类的文本安全转成数值，转不了的变 NaN。"""
     cleaned = (
@@ -469,31 +487,14 @@ def split():
         if split_col not in keep:
             return jsonify(ok=False, msg="拆分字段必须包含在保留字段中"), 400
 
-        # ---------- 脏数据预检：拆分列为空 / 一格多值 => 整体失败 ----------
-        problems = []
-        for i in range(len(df)):
-            v = str(df[split_col].iloc[i])
-            row_no = int(df["__row__"].iloc[i])
-            sheet_name = str(df[src_col].iloc[i]) if src_col else ""
-            if v == "" or v.lower() == "nan":
-                problems.append(
-                    {"row": row_no, "sheet": sheet_name, "value": "", "reason": "拆分字段为空"}
-                )
-            elif _is_multi_value(v):
-                problems.append(
-                    {"row": row_no, "sheet": sheet_name, "value": v,
-                     "reason": "一格内含多个值(疑似分隔符)"}
-                )
-        if problems:
-            log.append(f"预检发现 {len(problems)} 条脏数据，已中止，未生成任何文件。")
-            return jsonify(
-                ok=False,
-                aborted=True,
-                msg="拆分字段存在脏数据，已中止（未生成任何文件）",
-                problems=problems[:200],
-                problem_total=len(problems),
-                log=log,
-            )
+        # ---------- 拆分列分桶：空白 / 一格多值归入「未分类」，不再整批中止 ----------
+        # 历史行为见 git e07862b：遇到空值就 abort 整批。实际按「归属市场」拆分时
+        # 无法归属的订单市场为空，个别空行就卡住整批。现按用户 2026-12-02 决策
+        # 改为单独成文件，既不丢数据也不卡整批。
+        bucket_col = "__split_bucket__"
+        df[bucket_col], dirty_count = _split_buckets(df, split_col)
+        if dirty_count:
+            log.append(f"拆分列有 {dirty_count} 行空白/多值，已归入「{UNCATEGORIZED}」文件。")
 
         sconf = cfg.get("summary") or {}
         do_summary = bool(sconf.get("enabled"))
@@ -540,11 +541,15 @@ def split():
 
         # ---------- 分组拆分 ----------
         groups = []
-        values = list(dict.fromkeys(df[split_col].tolist()))  # 保持出现顺序
+        # 分桶列已把脏行归到「未分类」；把该桶排到最后输出，正常市场在前
+        bucket_values = list(dict.fromkeys(df[bucket_col].tolist()))  # 保持出现顺序
+        values = [v for v in bucket_values if v != UNCATEGORIZED]
+        if UNCATEGORIZED in bucket_values:
+            values.append(UNCATEGORIZED)
         used_names = {}
         painted_total = 0  # 为日志统计：实际沿用了多少处源表底色
         for val in values:
-            subset = dfm[dfm[split_col] == val]
+            subset = dfm[df[bucket_col] == val]
             if sort_cols:  # 自动按文本维度排序，同类行聚在一起
                 subset = subset.sort_values(
                     by=sort_cols, kind="mergesort", na_position="last"
@@ -558,7 +563,7 @@ def split():
             )
             detail = subset[keep].reset_index(drop=True)
             summary_df = (
-                build_summary(df[df[split_col] == val], sconf) if do_summary else None
+                build_summary(df[df[bucket_col] == val], sconf) if do_summary else None
             )
             base = _safe_filename(val)
             fname = f"{base}{suffix}.xlsx"
