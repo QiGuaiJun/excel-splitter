@@ -137,6 +137,10 @@ class TestDataSourceDAO:
         assert ds["last_collected_at"] is not None
 
     def test_count_all_and_count_by_status(self):
+        # 自包含：造一条自己的数据再数，不依赖测试库里是否有「外部」残留记录。
+        # 原来这里直接断言 count_all() >= 1，一旦测试库被清空就误红。
+        sid = DataSourceDAO.create(name=f"{P}ds_count", channel="excel")
+        DataSourceDAO.update(sid, status="ready")
         assert DataSourceDAO.count_all() >= 1
         assert DataSourceDAO.count_by_status("ready") >= 1
 
