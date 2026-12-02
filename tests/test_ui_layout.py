@@ -191,6 +191,27 @@ def test_module_init_resolved_by_name_at_runtime():
     assert 'typeof window[cfg.initName] === "function"' in js
 
 
+def test_sheet_toggle_preserves_wizard_config():
+    """改子表选择不能清空第2/3步已填的字段/脱敏/拆分/汇总配置。
+
+    真实事故：用户填完所有模块后回第1步改子表，再往后走发现全部忘光。
+    根因是子表勾选处理器无条件调 initCfg()（那是给「载入新文件」用的全量重置）。
+    修复为 reconcileCfg()：保留仍存在列的配置、补新列、清消失列；并加空选保护。
+    """
+    html = _read(INDEX_HTML)
+
+    # 子表勾选必须走 reconcileCfg，而不是全量 initCfg
+    toggle = html.split("document.querySelectorAll(\".sheet-opt\").forEach", 1)[1].split("});", 1)[0]
+    assert "reconcileCfg()" in toggle, "子表勾选不能用 initCfg 全量重置配置"
+    assert "initCfg()" not in toggle, "子表勾选调用了 initCfg，会清空第2/3步配置"
+
+    # reconcileCfg 必须存在，且保留配置 + 空选保护
+    fn = html.split("function reconcileCfg(){", 1)[1].split("\n}", 1)[0]
+    assert "if(!cols.length)return" in fn, "空选保护：临时取消子表不能冲掉配置"
+    assert "oldCfg[c]" in fn and "oldRole[c]" in fn, "要保留仍存在列的字段/脱敏/汇总配置"
+    assert "S.split" in fn, "拆分列要按列是否还存在决定保留还是清空"
+
+
 def test_task_lists_render_visible_error_when_api_fails():
     """运行历史接口失败时要给出可见提示，不能整块留白。"""
     js = _read(LOGS_JS)

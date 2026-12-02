@@ -622,7 +622,7 @@ function renderSheets(){
     const n=el.dataset.sheet;
     if(S.sheets.includes(n)){S.sheets=S.sheets.filter(x=>x!==n);delete S.srcMap[n]}
     else{S.sheets.push(n);S.srcMap[n]=S.srcMap[n]||n}
-    initCfg();renderSheets();
+    reconcileCfg();renderSheets();
   });
   const tip=$("mergeTip");
   if(!tip)return;
@@ -697,6 +697,36 @@ function initCfg(){
   });
   S.split="";
   S.sumInited=false;S.pvMarket="";S.sumTouched=false;S.sumOrderDim=[];S.sumOrderNum=[];
+}
+/* 改子表选择时协调配置：保留仍存在列的字段/脱敏/拆分/汇总配置，只补新列、清消失列。
+   与 initCfg（载入全新文件时全量重置）区别开——用户填完第2/3步后回第1步改子表，
+   不该把后面填的东西清空。 */
+function reconcileCfg(){
+  const sh=mergedView();
+  const cols=sh?sh.columns:[];
+  // 没有选中任何子表时不动配置：用户可能只是临时取消、马上又选回来，
+  // 此时若把 S.cfg 冲成空，再选回来就再也恢复不了第2/3步填的东西。
+  if(!cols.length)return;
+  const colSet=new Set(cols);
+  const multi=pickedSheets().length>1;
+  const isSrc=c=>c===(S.srcName||"来源");
+  const oldCfg=S.cfg||{},oldRole=S.role||{};
+  const newCfg={},newRole={};
+  cols.forEach(c=>{
+    const measure=isMeasure(c),src=multi&&isSrc(c);
+    newCfg[c]=oldCfg[c]||{keep:src,mask:""};   // 已填配置原样保留
+    newRole[c]=oldRole[c]||{kind:measure?"sum":(src?"none":"group"),label:measure?defaultLabel(c,"sum"):""};
+  });
+  S.cfg=newCfg;S.role=newRole;
+  // 排序数组：过滤掉已消失列，新列追加到末尾（顺序不丢）
+  ["fieldOrder","sumOrderDim","sumOrderNum"].forEach(k=>{
+    const arr=(S[k]||[]).filter(c=>colSet.has(c));
+    cols.forEach(c=>{if(!arr.includes(c))arr.push(c)});
+    S[k]=arr;
+  });
+  // 拆分列：还在就保留，列消失才清空
+  if(S.split&&!colSet.has(S.split))S.split="";
+  // sumInited / sumTouched / pvMarket 保留，让第3步配置留着
 }
 
 /* 步骤2：字段卡片 + 脱敏区 + 拆分列 */
