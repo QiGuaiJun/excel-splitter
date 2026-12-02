@@ -26,6 +26,7 @@ from api.collect import bp as collect_bp
 from api.distribute import bp as distribute_bp  # noqa: F401
 from api.logs import bp as logs_bp
 from api.sources import bp as sources_bp
+from api.warehouse import bp as warehouse_bp
 
 
 app = Flask(__name__)
@@ -36,6 +37,7 @@ app.register_blueprint(collect_bp, url_prefix="/api")
 app.register_blueprint(logs_bp, url_prefix="/api")
 app.register_blueprint(distribute_bp, url_prefix="/api")
 app.register_blueprint(analysis_bp, url_prefix="/api")
+app.register_blueprint(warehouse_bp, url_prefix="/api")
 
 app.config["MAX_CONTENT_LENGTH"] = 512 * 1024 * 1024  # 最大 512MB
 

@@ -866,7 +866,9 @@
     }catch(e){ toast("网络错误", "err"); }
   };
 
-  /* ---------- 分发模块：从数据源中心选择 ---------- */
+  /* ---------- 分发模块：从数仓选择数据表 ---------- */
+  // 这里列的是 memberworkbench 里的真实表（分析结果、人员主档、小票…），
+  // 不是 3307 那张手工登记的 data_sources（它长期 0 行，导致弹窗一直空着）。
   let PICKER_CACHE = [];
 
   window.openSourcePicker = async function(){
@@ -874,52 +876,72 @@
     $("pickerSearch").value = "";
     $("pickerList").innerHTML = `<div class="empty-state"><span class="spinner"></span> 加载中...</div>`;
     try{
-      const r = await fetch("/api/sources");
+      const r = await fetch("/api/warehouse/tables");
       const j = await r.json();
       if(j.ok){
-        PICKER_CACHE = j.data.filter(s => s.channel === "excel" && s.status === "ready");
+        PICKER_CACHE = j.data || [];
         renderSourcePicker();
       } else {
         $("pickerList").innerHTML = `<div class="empty-state">加载失败：${esc(j.msg)}</div>`;
       }
     }catch(e){
-      $("pickerList").innerHTML = `<div class="empty-state">网络错误</div>`;
+      $("pickerList").innerHTML = `<div class="empty-state">网络错误：${esc(e.message)}</div>`;
     }
   };
 
   window.renderSourcePicker = function(){
     const kw = ($("pickerSearch")?.value || "").trim().toLowerCase();
-    const list = kw ? PICKER_CACHE.filter(s => s.name.toLowerCase().includes(kw)) : PICKER_CACHE;
+    const list = kw
+      ? PICKER_CACHE.filter(s => (s.label + s.table + s.desc).toLowerCase().includes(kw))
+      : PICKER_CACHE;
     const el = $("pickerList");
     if(!list.length){
-      el.innerHTML = `<div class="empty-state"><div class="big">📂</div>${kw ? "没有匹配的数据源" : "暂无已就绪的 Excel 数据源，请先到「数据采集」模块添加"}</div>`;
+      el.innerHTML = `<div class="empty-state"><div class="big">📂</div>${kw ? "没有匹配的数据表" : "数仓里暂无可用数据表"}</div>`;
       return;
     }
-    el.innerHTML = list.map(ds=>`
-      <div class="src-card" onclick="pickSource(${ds.id})">
+    el.innerHTML = list.map(ds=>{
+      const bad = !!ds.error;
+      const disabled = bad || !ds.rows;
+      const limitTip = ds.export_limit ? `<span style="color:var(--gold)">导出上限 ${ds.export_limit.toLocaleString()} 行</span>` : "";
+      return `
+      <div class="src-card" ${disabled ? 'style="opacity:.5;cursor:not-allowed"' : `onclick="pickSource('${esc(ds.table)}')"`}>
         <div class="sc-head">
-          <div class="sc-icon">${CHANNEL_ICON[ds.channel]||CHANNEL_ICON.excel}</div>
-          <div class="sc-name">${esc(ds.name)}</div>
-          <span class="status-tag ready">已就绪</span>
+          <div class="sc-icon">${ICONS_DB[ds.table] || "📋"}</div>
+          <div class="sc-name">${esc(ds.label)}</div>
+          <span class="status-tag ${disabled ? "error" : "ready"}">${bad ? "不可用" : (ds.rows ? "可选" : "空表")}</span>
         </div>
         <div class="sc-meta">
-          <span>行数 <b>${ds.row_count||0}</b></span>
-          <span>列数 <b>${ds.col_count||0}</b></span>
-          <span>子表 <b>${(ds.sheet_names||[]).length}</b></span>
-          <span>分类 <b>${esc(ds.category_name||"未分类")}</b></span>
+          <span>行数 <b>${(ds.rows||0).toLocaleString()}</b></span>
+          <span>列数 <b>${ds.cols||0}</b></span>
+          ${limitTip ? `<span>${limitTip}</span>` : ""}
         </div>
-        <div style="font-size:12px;color:var(--primary-d);font-weight:600;margin-top:auto">点击选用 →</div>
-      </div>`).join("");
+        <div class="sc-tbl">${esc(ds.table)}</div>
+        <div class="sc-desc">${esc(ds.error || ds.desc)}</div>
+        <div style="font-size:12px;color:var(--primary-d);font-weight:600;margin-top:auto">${disabled ? "不可选用" : "点击载入 →"}</div>
+      </div>`;
+    }).join("");
   };
 
-  window.pickSource = async function(id){
-    const ds = PICKER_CACHE.find(s=>s.id===id);
+  const ICONS_DB = {
+    ads_analysis_result: "📊", dws_order_matched: "🔗", dwd_order_cleaned: "🧽",
+    ods_youzan_order: "🛒", dim_person: "👥", dim_person_phone: "📱",
+    dim_ticket: "🧾", dim_goods_dict: "🏷️",
+  };
+
+  window.pickSource = async function(table){
+    const ds = PICKER_CACHE.find(s=>s.table===table);
     if(!ds) return;
+    const listEl = $("pickerList");
+    if(listEl) listEl.innerHTML = `<div class="empty-state"><span class="spinner"></span> 正在导出「${esc(ds.label)}」…大表可能要十几秒</div>`;
     try{
-      const r = await fetch(`/api/sources/${id}/inspect`);
+      const r = await fetch("/api/warehouse/export", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({table}),
+      });
       const j = await r.json();
-      if(!j.ok) throw new Error(j.msg || "读取失败");
-      // 复用分发模块的 upload 后续逻辑
+      if(!j.ok) throw new Error(j.msg || "导出失败");
+      // 拿到 file_id 后，后续流程与用户自己上传 Excel 完全一样
       if(typeof S !== "undefined"){
         S.data = j;
         S.sheets = j.sheets[0] ? [j.sheets[0].name] : [];
@@ -933,15 +955,17 @@
       if(dropBig) dropBig.textContent = "点击重新选择，或拖拽替换文件";
       const fileInfo = $("fileInfo");
       if(fileInfo){
-        fileInfo.innerHTML = `<div class="file-pick"><div class="fi"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="18" rx="2" fill="#dff1ef"/><path d="M14 3v4h4" stroke="#0f9d8f" stroke-width="1.6"/></svg></div><div><div class="fn">${esc(j.filename)}</div><div class="fs">来自数据源中心 · ${j.sheets.length} 个子表 · 读取成功</div></div><button class="linkbtn" onclick="openSourcePicker()">重新选择</button></div>`;
+        const tip = j.truncated ? `<span style="color:var(--gold)">· ${esc(j.note)}</span>` : "";
+        fileInfo.innerHTML = `<div class="file-pick"><div class="fi"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="18" rx="2" fill="#dff1ef"/><path d="M14 3v4h4" stroke="#0f9d8f" stroke-width="1.6"/></svg></div><div><div class="fn">${esc(j.filename)}</div><div class="fs">来自数仓 ${esc(j.table)} · ${j.row_count.toLocaleString()} 行 · 读取成功 ${tip}</div></div><button class="linkbtn" onclick="openSourcePicker()">重新选择</button></div>`;
       }
       const sheetWrap = $("sheetWrap");
       if(sheetWrap) sheetWrap.style.display = "block";
       if(typeof renderSheets === "function") renderSheets();
       hideModal("sourcePickerModal");
-      toast(`已从数据源中心载入：${j.filename}`, "ok");
+      toast(`已载入：${j.filename}（${j.row_count} 行）`, "ok");
     }catch(e){
-      toast("读取失败：" + e.message, "err");
+      if(listEl) listEl.innerHTML = `<div class="empty-state">导出失败：${esc(e.message)}</div>`;
+      toast("导出失败：" + e.message, "err");
     }
   };
 

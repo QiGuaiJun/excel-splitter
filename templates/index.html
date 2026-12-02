@@ -247,7 +247,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
       <p class="intro-lead">上传后选字段、设脱敏、配汇总，一次导出多份带汇总 Sheet 的明细文件。文件只在本机读取。</p>
       <p class="intro-flow">选文件 → 选字段与脱敏 → 配汇总 → 命名 → 选输出 → 执行</p>
       <div class="intro-actions">
-        <button class="btn btn-primary" id="bookDemo" type="button" onclick="openDemo()">预约演示</button>
+        <button class="btn btn-primary" id="introPickTable" type="button" onclick="openSourcePicker()">从数仓选择数据表</button>
         <button class="btn btn-ghost" id="introUpload" type="button" onclick="document.getElementById('file').click()">直接上传文件</button>
       </div>
       <p class="intro-note">本地运行，数据不离开本机</p>
@@ -308,8 +308,8 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
           <h3>选择 Excel 文件</h3>
           <p class="desc">支持 .xlsx / .xls / .xlsm，文件仅在本机读取。</p>
           <div style="display:flex;gap:10px;margin-bottom:14px;align-items:center;flex-wrap:wrap">
-            <button class="btn btn-ghost" onclick="openSourcePicker()" type="button" style="border-color:var(--primary);color:var(--primary-d)">📊 从数据源中心选择</button>
-            <span style="font-size:12px;color:var(--faint)">已登记的数据源可直接选用，无需重复上传</span>
+            <button class="btn btn-ghost" onclick="openSourcePicker()" type="button" style="border-color:var(--primary);color:var(--primary-d)">📊 从数仓选择数据表</button>
+            <span style="font-size:12px;color:var(--faint)">分析结果、人员主档、小票等数仓表可直接选用，无需先导出 Excel</span>
           </div>
           <div class="drop" id="drop">
             <div class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0l-4 4m4-4l4 4" stroke="#0f9d8f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 17v2a1 1 0 001 1h14a1 1 0 001-1v-2" stroke="#0f9d8f" stroke-width="2" stroke-linecap="round"/></svg></div>
@@ -1277,7 +1277,7 @@ renderNav();goStep(1);
 <div class="modal-mask" id="sourcePickerModal">
   <div class="modal wide">
     <div class="modal-head">
-      <h3>从数据源中心选择</h3>
+      <h3>从数仓选择数据表</h3>
       <span class="close" onclick="hideModal('sourcePickerModal')">×</span>
     </div>
     <div class="modal-body">
