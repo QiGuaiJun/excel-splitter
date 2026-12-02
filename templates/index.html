@@ -177,13 +177,16 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
 .footer{padding:16px 40px;border-top:1px solid var(--line);background:#fff;display:flex;align-items:center;gap:12px}
 .footer .spacer{flex:1}
 /* 首屏引导：只在还没选文件时出现，选完文件让位给操作界面 */
-.intro{padding:24px 40px 0}
+.intro{padding:30px 40px 0}
 .intro-kicker{font-size:var(--fs-12);color:var(--faint);letter-spacing:.5px}
 .intro h1{font-size:var(--fs-24);line-height:1.4;font-weight:700;max-width:680px;margin-top:8px}
-.intro-lead{font-size:var(--fs-14);color:var(--sub);max-width:680px;margin-top:8px;line-height:1.7}
-.intro-flow{display:inline-block;margin-top:16px;padding:6px 12px;font-size:var(--fs-12);color:var(--primary-d);background:var(--primary-soft);border:1px solid #bfe6e1;border-radius:var(--r-s)}
-.intro-actions{display:flex;gap:8px;margin-top:16px}
-.intro-note{font-size:var(--fs-12);color:var(--faint);margin-top:12px}
+.intro-actions{display:flex;gap:8px;margin-top:20px}
+.intro-help{margin-top:14px}
+.intro-help summary{font-size:var(--fs-12);color:var(--primary-d);cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:4px}
+.intro-help summary::-webkit-details-marker{display:none}
+.intro-help summary::before{content:"▸";font-size:10px;transition:transform .15s}
+.intro-help[open] summary::before{transform:rotate(90deg)}
+.intro-help p{font-size:var(--fs-13);color:var(--sub);max-width:560px;margin-top:8px;line-height:1.7}
 /* 模板栏：默认收起，把首屏主动权还给上传 */
 .tplbar.collapsed .tpl-body{display:none}
 .tpl-toggle{display:inline-flex;align-items:center;gap:8px;font-size:var(--fs-14);font-weight:700;color:var(--primary-d);background:none;border:none;flex:none}
@@ -242,15 +245,16 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
     </div>
 
     <section class="intro" id="intro">
-      <p class="intro-kicker">本地数据处理工作台</p>
-      <h1>一张多市场表格，拆成按市场分的文件</h1>
-      <p class="intro-lead">上传后选字段、设脱敏、配汇总，一次导出多份带汇总 Sheet 的明细文件。文件只在本机读取。</p>
-      <p class="intro-flow">选文件 → 选字段与脱敏 → 配汇总 → 命名 → 选输出 → 执行</p>
+      <p class="intro-kicker">数据分发</p>
+      <h1>把一张表，按你的规则拆成多份文件</h1>
       <div class="intro-actions">
         <button class="btn btn-primary" id="introPickTable" type="button" onclick="openSourcePicker()">从数仓选择数据表</button>
-        <button class="btn btn-ghost" id="introUpload" type="button" onclick="document.getElementById('file').click()">直接上传文件</button>
+        <button class="btn btn-ghost" id="introUpload" type="button" onclick="document.getElementById('file').click()">上传文件</button>
       </div>
-      <p class="intro-note">本地运行，数据不离开本机</p>
+      <details class="intro-help">
+        <summary>这一步会做什么？</summary>
+        <p>选好数据表后，依次设置保留字段、脱敏、汇总和拆分列，一次导出多份文件。文件只在本机处理，不会上传。</p>
+      </details>
     </section>
 
     <div class="tplbar collapsed" id="tplbar">
@@ -272,7 +276,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
       <section class="panel" data-module="sources">
         <div class="page-head">
           <div>
-            <p class="page-sub">数仓四类基础数据源的实时情况，由 data-converter 自动监测同步</p>
+            <p class="page-sub">四类数据源，是否齐全、更新到哪一天</p>
           </div>
         </div>
         <div class="src-panel-wrap" id="srcPanelWrap"></div>
@@ -281,7 +285,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
       <section class="panel" data-module="logs">
         <div class="page-head">
           <div>
-            <p class="page-sub">每次「开始分析」的运行结果都记录在这里</p>
+            <p class="page-sub">每次分析的结果与耗时，随时回看</p>
           </div>
         </div>
         <div class="log-filter-bar">
@@ -452,7 +456,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
       <section class="panel" data-module="analysis">
         <div class="page-head">
           <div>
-            <p class="page-sub">选时间区间、点「开始分析」，后台自动跑完整链路（体检→过滤→清洗→匹配→打分→写库），界面只回结果与异常。</p>
+            <p class="page-sub">选好区间，点一下，结果和进度都在这里</p>
           </div>
         </div>
         <div class="an-rangebar">
@@ -471,7 +475,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
       <section class="panel" data-module="exceptions">
         <div class="page-head">
           <div>
-            <p class="page-sub">全库所有 ≤70 分订单都在这里。不按任务、不按区间组织，一个订单只有一条当前结论。</p>
+            <p class="page-sub">归属不确定的订单，在这里逐条确认</p>
           </div>
         </div>
         <div class="ex-wrap">

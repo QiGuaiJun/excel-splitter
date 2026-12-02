@@ -168,7 +168,7 @@
       <div class="ex-card">
         <div class="ex-card-head">
           <h3>异常订单</h3>
-          <span class="fn">· 一个订单只有一条当前结论，这里的数字不会重复计数</span>
+          <span class="fn">· 一条订单就是一条结论</span>
           <span class="spacer"></span>
           <span class="cnt">${EX.matched} 条</span>
         </div>
@@ -180,7 +180,7 @@
           <tbody>${rows}</tbody>
         </table>
         <div class="ex-card-foot">
-          <span class="ftxt">共 ${EX.matched} 条，按健康值从低到高排；改完会留痕（log_manual_override）</span>
+          <span class="ftxt">共 ${EX.matched} 条，最紧急的排最前 · 每次修改都会留痕</span>
           <span class="spacer"></span>
           <button class="ex-btn gray" onclick="EX_refresh()">刷新</button>
         </div>

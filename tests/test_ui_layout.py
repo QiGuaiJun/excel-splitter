@@ -191,6 +191,51 @@ def test_module_init_resolved_by_name_at_runtime():
     assert 'typeof window[cfg.initName] === "function"' in js
 
 
+def test_page_subtitles_are_short_and_jargon_free():
+    """页头副标题要一句话说清、≤24 字，且不暴露内部技术标识。"""
+    html = _read(INDEX_HTML)
+    subs = re.findall(r'<p class="page-sub">(.*?)</p>', html, re.S)
+    assert subs, "找不到任何 page-sub"
+    jargon = ("data-converter", "ads_", "dws_", "dim_", "log_", "→过滤", "写库")
+    for s in subs:
+        text = re.sub(r"<[^>]+>", "", s).strip()
+        assert len(text) <= 24, "副标题过长（%d 字）：%s" % (len(text), text)
+        for word in jargon:
+            assert word not in text, "副标题暴露了技术标识 %s：%s" % (word, text)
+
+
+def test_intro_is_three_layers_with_collapsible_help():
+    """分发首屏只保留 kicker + h1 + 按钮三层，长说明收进可展开帮助。"""
+    html = _read(INDEX_HTML)
+    intro = html.split('<section class="intro" id="intro">', 1)[1].split("</section>", 1)[0]
+    assert "intro-lead" not in intro, "首屏不该直接铺一大段 lead"
+    assert "intro-flow" not in intro, "流程条不该常驻首屏"
+    assert "intro-note" not in intro, "note 不该常驻首屏"
+    assert '<details class="intro-help">' in intro, "长说明应收进可展开的帮助"
+    assert intro.count("<p") <= 2, "首屏文字块过多"
+
+    css = html
+    assert ".intro-help summary" in css and ".intro-help p" in css
+
+
+def test_syncbar_uses_roomy_card_grid():
+    """同步条改为留白卡片网格，不再把四项挤成一行。"""
+    css = _read(BASE_DIR / "static" / "analysis.css")
+    bar = css.split(".an-syncbar{", 1)[1].split("}", 1)[0]
+    assert "grid-template-columns:repeat(auto-fit,minmax(200px,1fr))" in bar.replace(" ", ""), \
+        "同步条应改为卡片网格"
+    item = css.split(".an-syncbar .an-sync-item{", 1)[1].split("}", 1)[0]
+    assert "padding:11px14px" in item.replace(" ", ""), "同步卡片需要内边距留白"
+
+
+def test_exceptions_hides_technical_identifiers():
+    """异常工作台用户可见文案不出现数据库表名等技术标识。"""
+    js = _read(BASE_DIR / "static" / "exceptions.js")
+    visible = [ln for ln in js.splitlines() if "<span" in ln and ("ftxt" in ln or "fn" in ln)]
+    for ln in visible:
+        assert "log_manual_override" not in ln, "表尾不该出现表名：%s" % ln
+
+
 def test_sheet_toggle_preserves_wizard_config():
     """改子表选择不能清空第2/3步已填的字段/脱敏/拆分/汇总配置。
 

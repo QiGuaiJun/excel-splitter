@@ -120,10 +120,11 @@
         const tip = pending
           ? "花名册文件已变更，但人员主档由治理流程维护，不会自动写库；需要重新跑一次花名册治理"
           : "这里是「本次同步的行数」，库里现有多少请到「数据采集」页看";
-        return `<span class="an-sync-item" title="${tip}">
+        return `<div class="an-sync-item" title="${tip}">
           <span class="an-sync-dot ${dotCls}"></span>${esc(s.维度类型)}
-          <b style="color:var(--ink)">${esc(String(s.行数||''))}</b> 行
-          · ${esc(lbl)} · ${fmtTime(s.created_at)}</span>`;
+          <b>${esc(String(s.行数||''))}</b> 行
+          <span class="an-sync-meta">${esc(lbl)} · ${fmtTime(s.created_at)}</span>
+        </div>`;
       }).join("");
   }
 
