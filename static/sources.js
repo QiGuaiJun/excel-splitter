@@ -133,17 +133,26 @@
     }
     const ICONS = {"dim_person":"👥","dim_roster":"👥","dim_goods_dict":"🏷️","dim_ticket":"🧾","ods_youzan_order":"🛒"};
     const cards = rows.map(r=>{
-      const stats = (r.统计||[]).map(s=>`<div class="wh-stat"><div class="n">${esc(s.v)}</div><div class="l">${esc(s.k)}</div></div>`).join("");
+      // 值较长（如日期范围）的统计块整行显示，避免被 flex 挤成竖排文字
+      const stats = (r.统计||[]).map(s=>{
+        const v = String(s.v ?? "");
+        const wide = v.includes("~") || v.length > 9;
+        return `<div class="wh-stat${wide?" wide":""}"><div class="n">${esc(v)}</div><div class="l">${esc(s.k)}</div></div>`;
+      }).join("");
       const sync = r.同步;
+      const tm = s => { const t = String(s||""); return t.length > 16 ? t.slice(5,16) : t; };
       let syncHtml;
       if(sync && sync.状态 === "待治理"){
         // 花名册文件变了，需要人工重新跑一次治理；这不是同步失败，但必须显眼
         syncHtml = `<div class="wh-sync warn" title="文件已变更，但人员主档由治理流程维护，不会自动写库">
-          <span class="dot"></span>文件已变更，待重新治理 · ${esc(sync.created_at||"—")}</div>`;
+          <span class="wh-sync-l1"><span class="dot"></span>文件已变更，待重新治理</span>
+          <span class="wh-sync-l2">${esc(tm(sync.created_at))}</span></div>`;
       } else if(sync){
-        syncHtml = `<div class="wh-sync ${sync.状态==="成功"?"ok":"err"}"><span class="dot"></span>最近同步 ${esc(sync.created_at||"—")} · ${esc(sync.状态||"—")} · ${esc(sync.文件名||"—")}（${sync.行数??0} 行）</div>`;
+        syncHtml = `<div class="wh-sync ${sync.状态==="成功"?"ok":"err"}">
+          <span class="wh-sync-l1"><span class="dot"></span>最近同步 · ${esc(sync.状态||"—")} · ${esc(tm(sync.created_at))}</span>
+          <span class="wh-sync-l2">${esc(sync.文件名||"—")}（${sync.行数??0} 行）</span></div>`;
       } else {
-        syncHtml = `<div class="wh-sync"><span class="dot"></span>尚无同步记录</div>`;
+        syncHtml = `<div class="wh-sync"><span class="wh-sync-l1"><span class="dot"></span>尚无同步记录</span></div>`;
       }
       const latest = r.最新日期 && r.最新日期 !== "—"
         ? `<div class="wh-latest">数据最新到 <b>${esc(r.最新日期)}</b></div>` : "";
@@ -157,7 +166,7 @@
         <div class="wh-count">${r.行数??0} <span class="u">行</span></div>
         <div class="wh-stats">${stats}</div>
         ${latest}
-        ${syncHtml}
+        <div class="wh-card-foot">${syncHtml}</div>
       </div>`;
     }).join("");
     wrap.innerHTML = `<div class="wh-grid">${cards}</div>`;

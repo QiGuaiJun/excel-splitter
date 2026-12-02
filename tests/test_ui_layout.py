@@ -191,6 +191,23 @@ def test_module_init_resolved_by_name_at_runtime():
     assert 'typeof window[cfg.initName] === "function"' in js
 
 
+def test_warehouse_cards_have_bounded_layout():
+    """数据采集卡片：统计块要能换行、长值整行、同步信息沉底，防止文字竖排/卡片参差。"""
+    css = _read(BASE_DIR / "static" / "sources.css")
+    assert ".wh-stat.wide{flex-basis:100%}" in css.replace(" ", ""), \
+        "长值统计块必须能整行显示，否则日期范围会被挤成竖排"
+    assert "min-width:84px" in css.replace(" ", ""), \
+        "统计块要有最小宽度，不能被 flex 压成窄条"
+    assert ".wh-card-foot{margin-top:auto" in css.replace(" ", ""), \
+        "同步信息必须沉底对齐，不能随内容多少把卡片撑得高低不齐"
+    assert ".wh-sync-l2" in css and "text-overflow:ellipsis" in css, \
+        "长文件名必须省略，不能换行撑高卡片"
+
+    js = _read(SOURCES_JS)
+    assert 'v.includes("~") || v.length > 9' in js, \
+        "JS 必须把长值标记为 wide 整行显示"
+
+
 def test_page_subtitles_are_short_and_jargon_free():
     """页头副标题要一句话说清、≤24 字，且不暴露内部技术标识。"""
     html = _read(INDEX_HTML)
