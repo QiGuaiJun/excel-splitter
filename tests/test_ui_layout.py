@@ -191,34 +191,50 @@ def test_module_init_resolved_by_name_at_runtime():
     assert 'typeof window[cfg.initName] === "function"' in js
 
 
-def test_warehouse_cards_have_bounded_layout():
-    """数据采集卡片：统计块要能换行、长值整行、同步信息沉底，防止文字竖排/卡片参差。"""
+def test_warehouse_cards_use_unified_skeleton():
+    """数据采集卡片统一骨架：2 关键统计 + 更多统计折叠 + 同步沉底，卡片高度一致。"""
     css = _read(BASE_DIR / "static" / "sources.css")
-    assert ".wh-stat.wide{flex-basis:100%}" in css.replace(" ", ""), \
-        "长值统计块必须能整行显示，否则日期范围会被挤成竖排"
-    assert "min-width:84px" in css.replace(" ", ""), \
-        "统计块要有最小宽度，不能被 flex 压成窄条"
-    assert ".wh-card-foot{margin-top:auto" in css.replace(" ", ""), \
-        "同步信息必须沉底对齐，不能随内容多少把卡片撑得高低不齐"
+    flat = css.replace(" ", "")
+    assert "grid-template-columns:repeat(2,1fr)" in flat, \
+        "关键统计固定两列等宽，卡片高度才能一致"
+    assert ".wh-more" in css and ".wh-more-body" in css, \
+        "多余统计必须折叠，不能撑高卡片"
+    assert ".wh-card-foot{margin-top:auto" in flat, \
+        "同步信息必须沉底对齐"
     assert ".wh-sync-l2" in css and "text-overflow:ellipsis" in css, \
         "长文件名必须省略，不能换行撑高卡片"
+    assert "align-items:stretch" in flat, \
+        "网格必须 stretch 让同排卡片等高"
 
     js = _read(SOURCES_JS)
-    assert 'v.includes("~") || v.length > 9' in js, \
-        "JS 必须把长值标记为 wide 整行显示"
+    assert "KEY_STATS" in js, "必须有每张卡的关键统计配置"
+    assert 'while(primary.length < 2)' in js, "不足 2 个统计要补占位，保持骨架一致"
+    assert '<details class="wh-more">' in js, "多余统计要渲染成可折叠区"
 
 
-def test_page_subtitles_are_short_and_jargon_free():
-    """页头副标题要一句话说清、≤24 字，且不暴露内部技术标识。"""
+def test_topbar_is_single_title_and_sidebar_groups_are_short():
+    """顶栏只留一个模块名（不重复侧栏品牌/分组），侧栏分组名精简。"""
+    js = _read(SOURCES_JS)
+    # MODULES 不再有 crumb 字段
+    assert "crumb:" not in js, "模块配置不该再声明 crumb 前缀"
+    assert 'crumb.textContent = ""' in js, "进入模块时应清空面包屑，只留模块名"
+    html = _read(INDEX_HTML)
+    assert '<div class="nav-title">数据与分析</div>' in html
+    assert '<div class="nav-title">记录</div>' in html
+    assert '<div class="nav-title">数据链路</div>' not in html, \
+        "侧栏不该再用「数据链路」这种泛化分组名"
+
+
+def test_page_subtitles_only_on_workbench():
+    """副标题只在异常工作台保留一句操作提示，其余页面靠顶栏单标题，不再重复说明。"""
     html = _read(INDEX_HTML)
     subs = re.findall(r'<p class="page-sub">(.*?)</p>', html, re.S)
-    assert subs, "找不到任何 page-sub"
+    assert len(subs) == 1, "只应保留 1 个 page-sub（异常工作台），实际 %d 个" % len(subs)
+    text = re.sub(r"<[^>]+>", "", subs[0]).strip()
+    assert "归属" in text and "确认" in text, "保留的应是异常工作台操作提示"
     jargon = ("data-converter", "ads_", "dws_", "dim_", "log_", "→过滤", "写库")
-    for s in subs:
-        text = re.sub(r"<[^>]+>", "", s).strip()
-        assert len(text) <= 24, "副标题过长（%d 字）：%s" % (len(text), text)
-        for word in jargon:
-            assert word not in text, "副标题暴露了技术标识 %s：%s" % (word, text)
+    for word in jargon:
+        assert word not in text, "副标题暴露了技术标识 %s" % word
 
 
 def test_intro_is_three_layers_with_collapsible_help():

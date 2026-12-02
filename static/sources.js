@@ -39,15 +39,15 @@
   // 注意：initName 用字符串惰性解析 —— 本文件先于 clean.js / calc.js / logs.js 加载，
   // 直接写 typeof CL_init === "function" 会在加载期恒为 false，导致模块永不初始化。
   const MODULES = {
-    sources:    { crumb: "数据链路", title: "数据源",           navId: "navSources",
+    sources:    { title: "数据采集", navId: "navSources",
                   initFn: () => loadWarehouseSources(), initName: null, showStepNav: false },
-    distribute: { crumb: "数据链路", title: "数据分发",       navId: "navDistribute",
+    distribute: { title: "数据分发", navId: "navDistribute",
                   initFn: null, initName: null, showStepNav: true  },
-    logs:       { crumb: "运维",      title: "运行历史",       navId: "navLogs",
+    logs:       { title: "运行历史", navId: "navLogs",
                   initFn: null, initName: "LOG_init",    showStepNav: false },
-    analysis:   { crumb: "分析",     title: "分析清单",       navId: "navAnalysis",
+    analysis:   { title: "分析清单", navId: "navAnalysis",
                   initFn: null, initName: "AN_init",     showStepNav: false },
-    exceptions: { crumb: "分析",     title: "异常工作台",     navId: "navExceptions",
+    exceptions: { title: "异常工作台", navId: "navExceptions",
                   initFn: null, initName: "EX_init",     showStepNav: false },
   };
 
@@ -62,9 +62,9 @@
       // 显示当前模块面板
       const panel = document.querySelector(`[data-module="${mod}"]`);
       if(panel) panel.classList.add("show");
-      // 写面包屑和标题
+      // 顶栏只留模块名一个主标题；面包屑留空（分发向导选中文件后会自己填 STEP n/6）
       const crumb = $("crumb"), title = $("title");
-      if(crumb) crumb.textContent = cfg.crumb;
+      if(crumb) crumb.textContent = "";
       if(title) title.textContent = cfg.title;
       // 配置模板栏：仅分发模块显示
       const tplbar = $("tplbar");
@@ -132,18 +132,34 @@
       return;
     }
     const ICONS = {"dim_person":"👥","dim_roster":"👥","dim_goods_dict":"🏷️","dim_ticket":"🧾","ods_youzan_order":"🛒"};
+    // 每张卡的固定骨架：2 个关键统计（短数值），其余收进「更多统计」；长值一律折叠
+    const KEY_STATS = {
+      "dim_person": ["在职","离职"],
+      "dim_goods_dict": ["一级分类数"],
+      "dim_ticket": ["唯一手机号"],
+      "ods_youzan_order": ["已完成","待发货"],
+    };
+    const isLong = v => { const s=String(v??""); return s.includes("~") || s.length>9; };
     const cards = rows.map(r=>{
-      // 值较长（如日期范围）的统计块整行显示，避免被 flex 挤成竖排文字
-      const stats = (r.统计||[]).map(s=>{
-        const v = String(s.v ?? "");
-        const wide = v.includes("~") || v.length > 9;
-        return `<div class="wh-stat${wide?" wide":""}"><div class="n">${esc(v)}</div><div class="l">${esc(s.k)}</div></div>`;
-      }).join("");
+      const all = r.统计 || [];
+      const keys = KEY_STATS[r.表名] || [];
+      const primary = keys.map(k=>all.find(s=>s.k===k)).filter(Boolean);
+      while(primary.length < 2) primary.push({k:"—", v:"—"});
+      const primaryHtml = primary.slice(0,2).map(s=>
+        s.k === "—"
+          ? `<div class="wh-stat empty"><div class="n">—</div></div>`
+          : `<div class="wh-stat"><div class="n">${esc(String(s.v??""))}</div><div class="l">${esc(s.k)}</div></div>`).join("");
+      // 折叠区放剩余统计（含时间范围等长值），用「标签 值」一行一条
+      const rest = all.filter(s=>!keys.includes(s.k));
+      const moreHtml = rest.length
+        ? `<details class="wh-more"><summary>更多统计（${rest.length}）</summary><div class="wh-more-body">${
+            rest.map(s=>`<div class="wh-more-row"><span>${esc(s.k)}</span><b>${esc(String(s.v??""))}</b></div>`).join("")
+          }</div></details>`
+        : "";
       const sync = r.同步;
       const tm = s => { const t = String(s||""); return t.length > 16 ? t.slice(5,16) : t; };
       let syncHtml;
       if(sync && sync.状态 === "待治理"){
-        // 花名册文件变了，需要人工重新跑一次治理；这不是同步失败，但必须显眼
         syncHtml = `<div class="wh-sync warn" title="文件已变更，但人员主档由治理流程维护，不会自动写库">
           <span class="wh-sync-l1"><span class="dot"></span>文件已变更，待重新治理</span>
           <span class="wh-sync-l2">${esc(tm(sync.created_at))}</span></div>`;
@@ -155,7 +171,8 @@
         syncHtml = `<div class="wh-sync"><span class="wh-sync-l1"><span class="dot"></span>尚无同步记录</span></div>`;
       }
       const latest = r.最新日期 && r.最新日期 !== "—"
-        ? `<div class="wh-latest">数据最新到 <b>${esc(r.最新日期)}</b></div>` : "";
+        ? `<div class="wh-latest">数据更新至 <b>${esc(r.最新日期)}</b></div>`
+        : `<div class="wh-latest muted">数据更新至 —</div>`;
       return `
       <div class="wh-card">
         <div class="wh-head">
@@ -164,8 +181,9 @@
           <span class="wh-tbl">${esc(r.表名)}</span>
         </div>
         <div class="wh-count">${r.行数??0} <span class="u">行</span></div>
-        <div class="wh-stats">${stats}</div>
         ${latest}
+        <div class="wh-stats">${primaryHtml}</div>
+        ${moreHtml}
         <div class="wh-card-foot">${syncHtml}</div>
       </div>`;
     }).join("");

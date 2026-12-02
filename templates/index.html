@@ -213,7 +213,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
     </div>
     <nav class="nav" id="nav">
       <div class="nav-section">
-        <div class="nav-title">数据链路</div>
+        <div class="nav-title">数据与分析</div>
         <div class="nav-item" id="navSources" onclick="goModule('sources')">
           <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 4v10m0 0l-3.5-3.5M12 14l3.5-3.5" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 18h14" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round"/></svg></span><span class="nav-label">数据采集</span>
         </div>
@@ -229,7 +229,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
         </div>
       </div>
       <div class="nav-section">
-        <div class="nav-title">运维</div>
+        <div class="nav-title">记录</div>
         <div class="nav-item" id="navLogs" onclick="goModule('logs')">
           <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="#9fc0b9" stroke-width="1.8"/><path d="M12 8v4l3 2" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round"/></svg></span><span class="nav-label">运行历史</span>
         </div>
@@ -274,20 +274,10 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
 
     <div class="stage">
       <section class="panel" data-module="sources">
-        <div class="page-head">
-          <div>
-            <p class="page-sub">四类数据源，是否齐全、更新到哪一天</p>
-          </div>
-        </div>
         <div class="src-panel-wrap" id="srcPanelWrap"></div>
       </section>
       <!-- 运行历史面板 -->
       <section class="panel" data-module="logs">
-        <div class="page-head">
-          <div>
-            <p class="page-sub">每次分析的结果与耗时，随时回看</p>
-          </div>
-        </div>
         <div class="log-filter-bar">
           <button class="btn btn-ghost log-refresh-btn" onclick="LOG_refresh()">🔄 刷新</button>
         </div>
@@ -454,11 +444,6 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
 
       <!-- 分析清单 -->
       <section class="panel" data-module="analysis">
-        <div class="page-head">
-          <div>
-            <p class="page-sub">选好区间，点一下，结果和进度都在这里</p>
-          </div>
-        </div>
         <div class="an-rangebar">
           <span class="an-range-label">时间区间</span>
           <input type="month" id="anRangeStart" class="an-range-input">
