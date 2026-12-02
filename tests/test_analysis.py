@@ -22,6 +22,7 @@ from api.analysis import (
     HEALTH_ROSTER_CONFLICT,
     HEALTH_SELF_UNIQUE,
     _build_row,
+    _display_market,
     _json_row,
     _pick_roster,
     _reason_kind,
@@ -263,6 +264,28 @@ class TestReasonKind:
         assert _reason_kind("自购唯一命中") == "其他"
         assert _reason_kind("") == "其他"
         assert _reason_kind(None) == "其他"
+
+
+class TestDisplayMarket:
+    """职能部门购买时显示真实部门，而不是笼统的「非市场」。"""
+
+    def test_nonmarket_shows_department(self):
+        assert _display_market("非市场", "用户运营部") == "用户运营部"
+        assert _display_market("非市场", "品牌部") == "品牌部"
+
+    def test_nonmarket_without_department_stays(self):
+        assert _display_market("非市场", "") == "非市场"
+        assert _display_market("非市场", None) == "非市场"
+
+    def test_real_market_unchanged(self):
+        """市场岗仍显示标准市场名，汇总口径不变。"""
+        assert _display_market("湖州商务商超", "湖州商务商超部") == "湖州商务商超"
+
+    def test_empty_market_falls_back_to_department(self):
+        assert _display_market("", "事业中心") == "事业中心"
+
+    def test_both_empty(self):
+        assert _display_market("", "") == ""
 
 
 class TestJsonRow:

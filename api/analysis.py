@@ -281,6 +281,22 @@ def _pick_roster(matched):
     return matched[0]
 
 
+def _display_market(market, dept):
+    """职能部门（归属市场=非市场）显示真实部门名，不新增列。
+
+    归属市场列对市场岗仍是标准市场名（用于汇总）；但职能部门（生产中心/品牌部/
+    用户运营部…）在映射表里统一归「非市场」，订单上只写「非市场」用户看不出
+    到底哪个部门买的。按用户 2026-12-02 决定：这种情况直接显示部门名。
+    """
+    m = (market or "").strip()
+    d = (dept or "").strip()
+    if m == "非市场":
+        return d or m
+    if not m and d:
+        return d
+    return m
+
+
 def _build_row(o, order_no, consultant, market, purchase, health, reason,
                manual, code=""):
     """构造 ads_analysis_result 一行（dict）。
@@ -327,6 +343,16 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None,
     """
     status_by_name = status_by_name or {}
     step = on_step or (lambda *a, **k: None)
+
+    # 姓名 → 部门：自购从命中记录直接取；顾客（小票命中）按顾问姓名在这里回查，
+    # 供 _display_market 把「非市场」替换成真实部门名（2026-12-02 用户决定）。
+    dept_by_name = {}
+    for recs in roster.values():
+        for rec in recs:
+            nm = (rec.get("姓名") or "").strip()
+            dp = (rec.get("部门") or "").strip()
+            if nm and dp and nm not in dept_by_name:
+                dept_by_name[nm] = dp
 
     start, end_exclusive, label = parse_range(range_arg)
     step("读取订单", 15)
@@ -393,7 +419,7 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None,
         if order_no in override:
             ov = override[order_no]
             consultant = ov["顾问"]
-            market = ov["市场"]
+            market = _display_market(ov["市场"], dept_by_name.get((consultant or "").strip(), ""))
             purchase = ov["属性"] or "自购"
             results.append(_build_row(o, order_no, consultant, market, purchase,
                                       HEALTH_MANUAL, "人工干预", 1))
@@ -417,7 +443,8 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None,
             rec = _pick_roster(matched)
             consultant = rec["姓名"]
             # 归属市场优先取治理后的「归属市场」，为空才回落部门
-            market = (rec.get("市场") or "").strip() or rec["部门"]
+            raw_market = (rec.get("市场") or "").strip() or rec["部门"]
+            market = _display_market(raw_market, rec.get("部门"))
             code = rec["编码"]
             is_resigned = rec["在职状态"] == "离职"
 
@@ -467,7 +494,9 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None,
             if (not buyer_ticket) and receiver_dirty:
                 flags.append((HEALTH_PHONE_DIRTY, "手机号脏"))
             health, reason = merge_health(flags)
-            results.append(_build_row(o, order_no, rec["顾问"], rec["市场"], "顾客",
+            consultant = (rec["顾问"] or "").strip()
+            cvm = _display_market(rec["市场"], dept_by_name.get(consultant, ""))
+            results.append(_build_row(o, order_no, rec["顾问"], cvm, "顾客",
                                       health, reason, 0))
             stats["顾客"] += 1
             if health <= HEALTH_THRESHOLD:
