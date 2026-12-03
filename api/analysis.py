@@ -230,8 +230,34 @@ def _load_roster(cur):
     return roster, status_by_name
 
 
-def _load_ticket(cur):
-    """dim_ticket -> {手机号: [记录...]}，只收 11 位干净手机号。"""
+def _load_ticket_alias(cur):
+    """cfg_person_decision[小票别名] -> {小票上的名字: 主档标准名}。
+
+    用户 m07356 指令：小票上的数字后缀名（余秀英1/4/5、毛仙英1/2/4）也算别名，
+    分析时统一显示主名；否则顾问离职状态按小票名查主档会查不到。
+    """
+    amap = {}
+    try:
+        cur.execute(
+            "SELECT 识别姓名, 目标值 FROM cfg_person_decision WHERE 规则类型='小票别名'"
+        )
+        for r in cur.fetchall():
+            a = (r["识别姓名"] or "").strip()
+            b = (r["目标值"] or "").strip()
+            if a and b:
+                amap[a] = b
+    except Exception:
+        amap = {}
+    return amap
+
+
+def _load_ticket(cur, alias=None):
+    """dim_ticket -> {手机号: [记录...]}，只收 11 位干净手机号。
+
+    alias: 小票别名映射（_load_ticket_alias），把顾问名归一到主档标准名。
+    """
+    if alias is None:
+        alias = _load_ticket_alias(cur)
     ticket = defaultdict(list)
     cur.execute(
         "SELECT 消费者手机号, 健康顾问, 归属市场, 提单时间 FROM dim_ticket"
@@ -240,8 +266,10 @@ def _load_ticket(cur):
         p, dirty = clean_phone(r["消费者手机号"])
         if dirty:
             continue
+        advisor = (r["健康顾问"] or "").strip()
+        advisor = alias.get(advisor, advisor)
         ticket[p].append({
-            "顾问": r["健康顾问"], "市场": r["归属市场"],
+            "顾问": advisor, "市场": r["归属市场"],
             "提单时间": r["提单时间"],
         })
     return ticket

@@ -24,6 +24,7 @@ from api.analysis import (
     _build_row,
     _display_market,
     _json_row,
+    _load_ticket,
     _pick_roster,
     _reason_kind,
     clean_phone,
@@ -310,3 +311,48 @@ class TestJsonRow:
     def test_none_and_empty(self):
         assert _json_row(None) is None
         assert _json_row({"a": None, "b": "x"}) == {"a": None, "b": "x"}
+
+
+class _FakeCur:
+    """_load_ticket 用的最小游标替身。"""
+    def __init__(self, rows):
+        self._rows = rows
+
+    def execute(self, sql, params=None):
+        pass
+
+    def fetchall(self):
+        return self._rows
+
+
+class TestTicketAlias:
+    """小票别名归一：小票上的数字后缀名统一显示成主档标准名（m07355/③）。"""
+
+    def test_advisor_name_normalized(self):
+        cur = _FakeCur([
+            {"消费者手机号": "13812345678", "健康顾问": "余秀英1",
+             "归属市场": "义乌销售部", "提单时间": "2026-11-01"},
+            {"消费者手机号": "13812345678", "健康顾问": "毛仙英4",
+             "归属市场": "杭州市区OTC", "提单时间": "2026-11-02"},
+        ])
+        alias = {"余秀英1": "余秀英", "余秀英4": "余秀英", "余秀英5": "余秀英",
+                 "毛仙英1": "毛仙英", "毛仙英2": "毛仙英", "毛仙英4": "毛仙英"}
+        ticket = _load_ticket(cur, alias)
+        names = [x["顾问"] for x in ticket["13812345678"]]
+        assert names == ["余秀英", "毛仙英"]
+
+    def test_no_alias_keeps_original(self):
+        cur = _FakeCur([
+            {"消费者手机号": "13812345678", "健康顾问": "张三",
+             "归属市场": "上海市场", "提单时间": "2026-11-01"},
+        ])
+        ticket = _load_ticket(cur, {})
+        assert ticket["13812345678"][0]["顾问"] == "张三"
+
+    def test_dirty_phone_skipped(self):
+        cur = _FakeCur([
+            {"消费者手机号": "12345", "健康顾问": "余秀英1",
+             "归属市场": "义乌销售部", "提单时间": "2026-11-01"},
+        ])
+        ticket = _load_ticket(cur, {"余秀英1": "余秀英"})
+        assert ticket == {}
