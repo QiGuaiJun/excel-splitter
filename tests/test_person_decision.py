@@ -366,6 +366,38 @@ class TestSamePhoneMerge:
         assert stat["同号合并"] == 0
 
 
+class TestPhoneVoid:
+    """用户判为脏号（不同人共用）时，号码谁都不持有，且重放幂等。"""
+
+    def test_void_removes_phone_from_holder(self):
+        cur = WriteCursor(
+            [{"id": 255, "员工姓名": "胡靖", "在职状态": "离职"},
+             {"id": 256, "员工姓名": "胡美芳", "在职状态": "离职"}],
+            [(255, "15869136526")],
+            conflicts=[{"涉及人员ID": 256, "涉及手机号": "15869136526",
+                        "冲突类型": "同号不同名", "待裁决": 1}],
+        )
+        stat = apply_decisions(cur, [
+            D(规则类型="号码作废", 识别姓名="胡靖", 识别手机号="15869136526",
+              原话="不同人为脏数据"),
+        ])
+        assert stat["号码作废"] == 1
+        assert not [1 for pid, ph in cur.phones if ph == "15869136526"]
+        assert any(x[3] == "号码作废" for x in cur.logs), "作废必须留痕"
+
+    def test_void_is_idempotent(self):
+        cur = WriteCursor(
+            [{"id": 1, "员工姓名": "甲", "在职状态": "在职"}],
+            [],
+        )
+        stat = apply_decisions(cur, [
+            D(规则类型="号码作废", 识别姓名="甲", 识别手机号="13858293015"),
+        ])
+        assert stat["号码作废"] == 0
+        assert stat.get("已正确") == 1
+        assert not cur.logs
+
+
 class TestCloseConflict:
     """号码已并好、人已合好之后，冲突清单不能还挂着「待裁决」。"""
 

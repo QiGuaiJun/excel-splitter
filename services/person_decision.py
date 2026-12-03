@@ -89,7 +89,7 @@ def apply_decisions(cur, decisions=None, dry=False):
     if decisions is None:
         decisions = load_decisions(cur)
 
-    stat = {"同名人合并": 0, "同号合并": 0, "号码归属": 0, "定状态": 0,
+    stat = {"同名人合并": 0, "同号合并": 0, "号码归属": 0, "号码作废": 0, "定状态": 0,
             "定市场": 0, "确认分离": 0, "跳过": 0}
 
     # ---- 1) 同名人合并 ----
@@ -221,6 +221,29 @@ def apply_decisions(cur, decisions=None, dry=False):
                 _record(cur, keep, want, phone, "员工姓名", cur_name, want,
                         "用户判断：合并后以此名称为准：" + _n(d["原话"]), _n(d["来源"]))
 
+    # ---- 1.8) 号码作废（用户判为脏号/不同人共用，谁都不持有）----
+    for d in decisions:
+        if d["规则类型"] != "号码作废":
+            continue
+        phone = _n(d["识别手机号"])
+        if not phone:
+            stat["跳过"] += 1
+            continue
+        cur.execute("SELECT 人员ID FROM dim_person_phone WHERE 手机号=%s", (phone,))
+        holder = cur.fetchone()
+        if dry:
+            if holder:
+                stat["号码作废"] += 1
+            continue
+        if holder:
+            old_pid = holder["人员ID"]
+            cur.execute("DELETE FROM dim_person_phone WHERE 手机号=%s", (phone,))
+            _record(cur, old_pid, _n(d["识别姓名"]), phone, "号码作废", phone, "",
+                    "用户判断号码为脏数据（不同人共用）：" + _n(d["原话"]), _n(d["来源"]))
+            stat["号码作废"] += 1
+        else:
+            stat["已正确"] = stat.get("已正确", 0) + 1
+
     # ---- 2) 号码归属 ----
     for d in decisions:
         if d["规则类型"] != "号码归属":
@@ -346,7 +369,7 @@ def apply_decisions(cur, decisions=None, dry=False):
             phone = _n(d["识别手机号"])
             note = ("已按用户判断处理（%s）：" % rtype) + _n(d["原话"])[:120]
 
-            if rtype in ("同号合并", "号码归属"):
+            if rtype in ("同号合并", "号码归属", "号码作废"):
                 # 同号冲突按手机号结案（冲突行上一定带得出手机号）
                 if not phone:
                     continue
