@@ -92,6 +92,13 @@ class FakeCursor:
             self._queue = list(self._last)
             return
 
+        if s.startswith("SELECT 岗位角色, 是否健康顾问 FROM dim_person WHERE id"):
+            row = self.people.get(p[0])
+            self._last = [{"岗位角色": row.get("岗位角色", "") if row else "",
+                           "是否健康顾问": row.get("是否健康顾问", 0) if row else 0}]
+            self._queue = list(self._last)
+            return
+
         if s.startswith("SELECT 员工姓名 FROM dim_person WHERE id"):
             row = self.people.get(p[0])
             self._last = [{"员工姓名": row.get("员工姓名", "") if row else ""}]
@@ -198,6 +205,15 @@ class WriteCursor(FakeCursor):
             return
         if s.startswith("UPDATE dim_person SET 离职时间"):
             self._last, self._queue = [], []
+            return
+        if s.startswith("UPDATE dim_person SET 岗位角色, 是否健康顾问") or \
+           s.startswith("UPDATE dim_person SET 岗位角色=%s, 是否健康顾问"):
+            new_role, flag, pid = p
+            if pid in self.people:
+                self.people[pid]["岗位角色"] = new_role
+                self.people[pid]["是否健康顾问"] = flag
+            self._last, self._queue = [], []
+            self.rowcount = 1
             return
         super().execute(sql, params)
 
@@ -364,6 +380,46 @@ class TestSamePhoneMerge:
             D(规则类型="同号合并", 识别姓名="甲", 关联姓名="甲"),
         ])
         assert stat["同号合并"] == 0
+
+
+class TestTicketRole:
+    """按小票岗位补全岗位角色：专职→健康顾问标记，业务员→业务代表（不标记）。"""
+
+    def test_consultant_role_sets_flag(self):
+        cur = WriteCursor(
+            [{"id": 1, "员工姓名": "陈央平", "在职状态": "", "岗位角色": "", "是否健康顾问": 0}],
+            [(1, "18267682986")],
+        )
+        stat = apply_decisions(cur, [
+            D(规则类型="按票补岗", 识别姓名="陈央平", 识别手机号="18267682986",
+              目标值="专职", 原话="小票岗位专职"),
+        ])
+        assert stat["按票补岗"] == 1
+        assert cur.people[1]["岗位角色"] == "专职"
+        assert cur.people[1]["是否健康顾问"] == 1
+
+    def test_sales_role_does_not_set_flag(self):
+        cur = WriteCursor(
+            [{"id": 1, "员工姓名": "吴晓红", "在职状态": "", "岗位角色": "", "是否健康顾问": 0}],
+            [(1, "17705826180")],
+        )
+        apply_decisions(cur, [
+            D(规则类型="按票补岗", 识别姓名="吴晓红", 识别手机号="17705826180",
+              目标值="业务代表", 原话="小票岗位业务员"),
+        ])
+        assert cur.people[1]["岗位角色"] == "业务代表"
+        assert cur.people[1]["是否健康顾问"] == 0
+
+    def test_idempotent_when_already_set(self):
+        cur = WriteCursor(
+            [{"id": 1, "员工姓名": "甲", "在职状态": "", "岗位角色": "专职", "是否健康顾问": 1}],
+            [(1, "1")],
+        )
+        stat = apply_decisions(cur, [
+            D(规则类型="按票补岗", 识别姓名="甲", 识别手机号="1", 目标值="专职"),
+        ])
+        assert stat["按票补岗"] == 0
+        assert not cur.logs
 
 
 class TestPhoneVoid:

@@ -90,7 +90,7 @@ def apply_decisions(cur, decisions=None, dry=False):
         decisions = load_decisions(cur)
 
     stat = {"同名人合并": 0, "同号合并": 0, "号码归属": 0, "号码作废": 0, "定状态": 0,
-            "定市场": 0, "确认分离": 0, "跳过": 0}
+            "定市场": 0, "按票补岗": 0, "确认分离": 0, "跳过": 0}
 
     # ---- 1) 同名人合并 ----
     for d in decisions:
@@ -316,6 +316,43 @@ def apply_decisions(cur, decisions=None, dry=False):
             _record(cur, pid, name, phone, "在职状态", old, new,
                     "用户判断：" + _n(d["原话"]), _n(d["来源"]))
             stat["定状态"] += 1
+
+    # ---- 3.8) 按票补岗：用小票里记录的岗位补全岗位角色（源辅助表无岗位字段）----
+    # 目标值=岗位角色（如 专职/业务代表）；若为健康顾问口径角色则同时把 是否健康顾问 置 1。
+    consultant_roles = {"兼职", "专职", "半专", "明兼"}
+    for d in decisions:
+        if d["规则类型"] != "按票补岗":
+            continue
+        name = _n(d["识别姓名"])
+        phone = _n(d["识别手机号"])
+        new = _n(d["目标值"])
+        if not new:
+            stat["跳过"] += 1
+            continue
+        ids = _person_ids(cur, name, phone)
+        if not ids:
+            stat["跳过"] += 1
+            continue
+        want_flag = 1 if new in consultant_roles else 0
+        for pid in ids:
+            cur.execute("SELECT 岗位角色, 是否健康顾问 FROM dim_person WHERE id=%s", (pid,))
+            row = cur.fetchone()
+            if not row:
+                continue
+            old = _n(row["岗位角色"])
+            old_flag = row["是否健康顾问"] or 0
+            if old == new and old_flag == want_flag:
+                continue
+            if dry:
+                stat["按票补岗"] += 1
+                continue
+            cur.execute("UPDATE dim_person SET 岗位角色=%s, 是否健康顾问=%s WHERE id=%s",
+                        (new, want_flag, pid))
+            _record(cur, pid, name, phone, "岗位角色", old, new,
+                    "用户判断：按小票岗位补全：" + _n(d["原话"]), _n(d["来源"]))
+            _record(cur, pid, name, phone, "是否健康顾问", old_flag, want_flag,
+                    "用户判断：随岗位角色同步：" + _n(d["原话"]), _n(d["来源"]))
+            stat["按票补岗"] += 1
 
     # ---- 4) 确认分离（仅记录，不动数据） ----
     for d in decisions:
