@@ -199,9 +199,16 @@ class WriteCursor(FakeCursor):
             self.rowcount = n
             return
         if s.startswith("UPDATE dim_person SET 归属市场"):
-            new, pid = p
+            # 两种形式：(新市场, pid) 或 (新市场, 新部门, pid)
+            if "所在部门" in s:
+                new_mkt, new_dept, pid = p
+            else:
+                new_mkt, pid = p
+                new_dept = None
             if pid in self.people:
-                self.people[pid]["归属市场"] = new
+                self.people[pid]["归属市场"] = new_mkt
+                if new_dept is not None:
+                    self.people[pid]["所在部门"] = new_dept
             self._last, self._queue = [], []
             self.rowcount = 1
             return
@@ -552,6 +559,8 @@ class TestSetMarket:
         ])
         assert stat["定市场"] == 1
         assert cur.people[314]["归属市场"] == "杭州郊区商务商超"
+        # 用户 2026-12-03 口径：市场岗所在部门同步成标准市场名，两列一致
+        assert cur.people[314]["所在部门"] == "杭州郊区商务商超"
         assert any(x[3] == "归属市场" for x in cur.logs)
 
     def test_market_noop_when_already_correct(self):

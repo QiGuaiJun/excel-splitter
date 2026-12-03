@@ -322,11 +322,16 @@ def apply_decisions(cur, decisions=None, dry=False):
                 continue
             role = _n(attrs.get("岗位角色"))
             flag = 1 if role in {"兼职", "专职", "半专", "明兼"} else 0
+            mkt = _n(attrs.get("市场"))
+            dept = _n(attrs.get("部门"))
+            # 用户 2026-12-03 口径：市场岗「所在部门」统一成标准市场名；职能岗保留真实部门名。
+            if mkt and mkt != "职能部门":
+                dept = mkt
             cur.execute("""
                 INSERT INTO dim_person
                   (员工姓名,所在部门,归属市场,岗位角色,在职状态,入职时间,离职时间,来源表,是否健康顾问)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
-            """, (name, _n(attrs.get("部门")), _n(attrs.get("市场")),
+            """, (name, dept, mkt,
                   role, _n(attrs.get("在职状态")),
                   attrs.get("入职") or None, attrs.get("离职") or None,
                   "用户判断补录:" + _n(d["来源"]), flag))
@@ -445,7 +450,13 @@ def apply_decisions(cur, decisions=None, dry=False):
             if dry:
                 stat["定市场"] += 1
                 continue
-            cur.execute("UPDATE dim_person SET 归属市场=%s WHERE id=%s", (new, pid))
+            # 用户 2026-12-03 口径：市场岗「所在部门」与「归属市场」保持一致；
+            # 若新市场是职能部门则保留真实部门名不动。
+            if new == "职能部门":
+                cur.execute("UPDATE dim_person SET 归属市场=%s WHERE id=%s", (new, pid))
+            else:
+                cur.execute("UPDATE dim_person SET 归属市场=%s, 所在部门=%s WHERE id=%s",
+                            (new, new, pid))
             _record(cur, pid, name, phone, "归属市场", old, new,
                     "用户判断：" + _n(d["原话"]), _n(d["来源"]))
             stat["定市场"] += 1

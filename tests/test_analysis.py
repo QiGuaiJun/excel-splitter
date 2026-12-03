@@ -268,15 +268,18 @@ class TestReasonKind:
 
 
 class TestDisplayMarket:
-    """职能部门购买时显示真实部门，而不是笼统的「非市场」。"""
+    """职能部门购买时显示真实部门，而不是笼统的「职能部门」（原「非市场」）。"""
 
     def test_nonmarket_shows_department(self):
+        assert _display_market("职能部门", "用户运营部") == "用户运营部"
+        assert _display_market("职能部门", "品牌部") == "品牌部"
+        # 兼容历史值「非市场」
         assert _display_market("非市场", "用户运营部") == "用户运营部"
-        assert _display_market("非市场", "品牌部") == "品牌部"
 
     def test_nonmarket_without_department_stays(self):
+        assert _display_market("职能部门", "") == "职能部门"
+        assert _display_market("职能部门", None) == "职能部门"
         assert _display_market("非市场", "") == "非市场"
-        assert _display_market("非市场", None) == "非市场"
 
     def test_real_market_unchanged(self):
         """市场岗仍显示标准市场名，汇总口径不变。"""
