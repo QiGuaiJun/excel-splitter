@@ -381,6 +381,24 @@ class TestSamePhoneMerge:
         ])
         assert stat["同号合并"] == 0
 
+    def test_alias_only_in_aux_is_noop_when_main_already_correct(self):
+        """别名只在辅助表、主名已在库且已持号 → 规则是保护性空操作，不留空壳、不改号。
+        例：王雨薇（主名，持号17857097255）/ 森山健康管家6号（辅助表别名，未进主档）。
+        """
+        cur = WriteCursor(
+            [{"id": 5229, "员工姓名": "王雨薇", "在职状态": "在职"}],
+            [(5229, "17857097255")],
+        )
+        stat = apply_decisions(cur, [
+            D(规则类型="同号合并", 识别姓名="王雨薇", 关联姓名="森山健康管家6号",
+              识别手机号="17857097255", 目标值="王雨薇", 原话="别名叫森山健康管家6号"),
+        ])
+        # 只有主名一条、且已是目标名 → 不合并、不改名，别名不会单独立人
+        assert stat["同号合并"] == 0
+        assert stat.get("改名", 0) == 0
+        assert cur.people[5229]["员工姓名"] == "王雨薇"
+        assert (5229, "17857097255") in cur.phones
+
 
 class TestTicketRole:
     """按小票岗位补全岗位角色：专职→健康顾问标记，业务员→业务代表（不标记）。"""
