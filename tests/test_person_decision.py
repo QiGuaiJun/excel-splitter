@@ -149,6 +149,14 @@ class WriteCursor(FakeCursor):
             self.logs.append(p)
             self._last, self._queue = [], []
             return
+        if s.startswith("INSERT INTO dim_person "):
+            new_id = max(self.people.keys(), default=0) + 1
+            self.people[new_id] = {
+                "id": new_id, "员工姓名": p[0], "在职状态": p[4] if len(p) > 4 else "",
+                "岗位角色": p[3] if len(p) > 3 else "",
+            }
+            self._last, self._queue = [], []
+            return
         if s.startswith("DELETE FROM dim_person_phone WHERE 手机号"):
             self.phones = [(pid, ph) for pid, ph in self.phones if ph != p[0]]
             self._last, self._queue = [], []
@@ -438,6 +446,42 @@ class TestTicketRole:
         ])
         assert stat["按票补岗"] == 0
         assert not cur.logs
+
+
+class TestAddPersonAndOwn:
+    """补人并归属：用户要保留的人不在主档时，先补进主档再把号码判给他。"""
+
+    def test_adds_person_then_moves_phone(self):
+        cur = WriteCursor(
+            [{"id": 1, "员工姓名": "胡金英", "在职状态": "离职"}],
+            [(1, "13626672992")],
+        )
+        import json
+        rule = D(规则类型="补人并归属", 识别姓名="郑雪芬", 识别手机号="13626672992",
+                 目标值=json.dumps({"姓名": "郑雪芬", "部门": "台州销售部", "市场": "台州商务商超",
+                                     "岗位角色": "兼职", "在职状态": "离职",
+                                     "入职": "2021-06-11", "离职": "2021-08-04"}, ensure_ascii=False),
+                 原话="补进主档，号给保留人", 来源="用户2026-12-03")
+        stat = apply_decisions(cur, [rule])
+        assert stat["补人并归属"] == 1
+        names = [p["员工姓名"] for p in cur.people.values()]
+        assert "郑雪芬" in names
+        # 号码从胡金英挪到郑雪芬
+        zid = [pid for pid, p in cur.people.items() if p["员工姓名"] == "郑雪芬"][0]
+        assert (zid, "13626672992") in cur.phones
+        assert (1, "13626672992") not in cur.phones
+
+    def test_idempotent(self):
+        import json
+        cur = WriteCursor(
+            [{"id": 1, "员工姓名": "郑雪芬", "在职状态": "离职"}],
+            [(1, "13626672992")],
+        )
+        rule = D(规则类型="补人并归属", 识别姓名="郑雪芬", 识别手机号="13626672992",
+                 目标值=json.dumps({"姓名": "郑雪芬"}, ensure_ascii=False))
+        stat = apply_decisions(cur, [rule])
+        assert stat["补人并归属"] == 0
+        assert len(cur.people) == 1
 
 
 class TestPhoneVoid:

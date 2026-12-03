@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+import json as _json
+
 import pymysql
 
 
@@ -90,7 +92,7 @@ def apply_decisions(cur, decisions=None, dry=False):
         decisions = load_decisions(cur)
 
     stat = {"同名人合并": 0, "同号合并": 0, "号码归属": 0, "号码作废": 0, "定状态": 0,
-            "定市场": 0, "按票补岗": 0, "确认分离": 0, "跳过": 0}
+            "定市场": 0, "按票补岗": 0, "确认分离": 0, "补人并归属": 0, "跳过": 0}
 
     # ---- 1) 同名人合并 ----
     for d in decisions:
@@ -288,6 +290,68 @@ def apply_decisions(cur, decisions=None, dry=False):
                 "用户判断号码归 %s：" % target + _n(d["原话"]), _n(d["来源"]))
         stat["号码归属"] += 1
 
+    # ---- 2.5) 补人并归属 ----
+    # 用户要把手机号判给一个「不在主档、只在人事表/辅助表出现过」的人时，
+    # 先把这个人补进 dim_person（属性编码在目标值 JSON 里），再把号码判给他。
+    # 这样重建主档后重放仍能自动补回，不会漏。
+    # 目标值 JSON: {"姓名":..,"部门":..,"市场":..,"岗位角色":..,"在职状态":..,"入职":..,"离职":..}
+    for d in decisions:
+        if d["规则类型"] != "补人并归属":
+            continue
+        raw = _n(d["目标值"])
+        phone = _n(d["识别手机号"])
+        if not raw or not phone:
+            stat["跳过"] += 1
+            continue
+        try:
+            attrs = _json.loads(raw)
+        except Exception:
+            stat["跳过"] += 1
+            continue
+        name = _n(attrs.get("姓名")) or _n(d["识别姓名"])
+        if not name:
+            stat["跳过"] += 1
+            continue
+        cur.execute("SELECT id FROM dim_person WHERE 员工姓名=%s", (name,))
+        row = cur.fetchone()
+        if row:
+            pid = row["id"]
+        else:
+            if dry:
+                stat["补人并归属"] += 1
+                continue
+            role = _n(attrs.get("岗位角色"))
+            flag = 1 if role in {"兼职", "专职", "半专", "明兼"} else 0
+            cur.execute("""
+                INSERT INTO dim_person
+                  (员工姓名,所在部门,归属市场,岗位角色,在职状态,入职时间,离职时间,来源表,是否健康顾问)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            """, (name, _n(attrs.get("部门")), _n(attrs.get("市场")),
+                  role, _n(attrs.get("在职状态")),
+                  attrs.get("入职") or None, attrs.get("离职") or None,
+                  "用户判断补录:" + _n(d["来源"]), flag))
+            cur.execute("SELECT id FROM dim_person WHERE 员工姓名=%s", (name,))
+            pid = cur.fetchone()["id"]
+            _record(cur, pid, name, phone, "补录人员", "", name,
+                    "用户判断补人：" + _n(d["原话"]), _n(d["来源"]))
+        # 号码判给此人
+        cur.execute("SELECT 人员ID FROM dim_person_phone WHERE 手机号=%s", (phone,))
+        holder = cur.fetchone()
+        if holder and holder["人员ID"] == pid:
+            continue
+        if dry:
+            stat["补人并归属"] += 1
+            continue
+        if holder:
+            old_pid = holder["人员ID"]
+            cur.execute("DELETE FROM dim_person_phone WHERE 手机号=%s", (phone,))
+            _record(cur, old_pid, name, phone, "手机号移出", phone, "",
+                    "用户判断号码归 " + name + "：" + _n(d["原话"]), _n(d["来源"]))
+        cur.execute("INSERT INTO dim_person_phone (人员ID,手机号) VALUES (%s,%s)", (pid, phone))
+        _record(cur, pid, name, phone, "手机号移入", "", phone,
+                "用户判断号码归 " + name + "：" + _n(d["原话"]), _n(d["来源"]))
+        stat["补人并归属"] += 1
+
     # ---- 3) 定状态 ----
     for d in decisions:
         if d["规则类型"] != "定状态":
@@ -406,7 +470,7 @@ def apply_decisions(cur, decisions=None, dry=False):
             phone = _n(d["识别手机号"])
             note = ("已按用户判断处理（%s）：" % rtype) + _n(d["原话"])[:120]
 
-            if rtype in ("同号合并", "号码归属", "号码作废"):
+            if rtype in ("同号合并", "号码归属", "号码作废", "补人并归属"):
                 # 同号冲突按手机号结案（冲突行上一定带得出手机号）
                 if not phone:
                     continue
