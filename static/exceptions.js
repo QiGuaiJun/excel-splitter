@@ -46,6 +46,7 @@
   function reasonKind(r){
     const s = String(r||"");
     if(s.indexOf("无法归属") >= 0) return "无法归属";
+    if(s.indexOf("无法区分") >= 0) return "无法区分";
     if(s.indexOf("顾问离职") >= 0) return "顾问离职";
     if(s.indexOf("多顾问") >= 0) return "多顾问";
     if(s.indexOf("收货人") >= 0) return "收货人兜底";

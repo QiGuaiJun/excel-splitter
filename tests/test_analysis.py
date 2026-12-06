@@ -14,6 +14,7 @@
 import pytest
 
 from api.analysis import (
+    HEALTH_CODE_AMBIGUOUS,
     HEALTH_CUSTOMER_UNIQUE,
     HEALTH_MANUAL,
     HEALTH_PHONE_DIRTY,
@@ -22,6 +23,7 @@ from api.analysis import (
     HEALTH_ROSTER_CONFLICT,
     HEALTH_SELF_UNIQUE,
     _build_row,
+    _disambiguate_ticket_record,
     _display_market,
     _json_row,
     _load_ticket,
@@ -386,3 +388,56 @@ class TestTicketAlias:
         ])
         ticket = _load_ticket(cur, {"余秀英1": "余秀英"})
         assert ticket == {}
+
+
+class TestTicketCodeDisambiguation:
+    """同市场同名：P码 → 门店编码 二级消歧（2026-12-06 检查报告）。"""
+
+    def _roster(self):
+        return {
+            "李敏": [
+                {"姓名": "李敏", "人员ID": 1, "编码": "P0000730", "门店编码": "T0004175", "市场": "杭州市区商务商超"},
+                {"姓名": "李敏", "人员ID": 2, "编码": "P0011880", "门店编码": "T0020769", "市场": "上海市场"},
+            ],
+            "李萍": [
+                {"姓名": "李萍", "人员ID": 3, "编码": "P0001971", "门店编码": "T0002437", "市场": "宁波商务商超"},
+                {"姓名": "李萍", "人员ID": 4, "编码": "P0001971", "门店编码": "T0002437", "市场": "宁波商务商超"},
+            ],
+            # 同一人多号：人员ID相同，不应被当成「同名多人」
+            "季莉萍": [
+                {"姓名": "季莉萍", "人员ID": 5, "编码": "P0013039", "门店编码": "T0019570", "市场": "秀禾店"},
+                {"姓名": "季莉萍", "人员ID": 5, "编码": "P0013039", "门店编码": "T0019570", "市场": "秀禾店"},
+                {"姓名": "季莉萍", "人员ID": 5, "编码": "P0013039", "门店编码": "T0019570", "市场": "秀禾店"},
+            ],
+            "张三": [{"姓名": "张三", "人员ID": 6, "编码": "P0000001", "门店编码": "T0000001", "市场": "上海市场"}],
+        }
+
+    def test_pcode_disambiguates(self):
+        rec = {"顾问": "李敏", "顾问编码": "P0011880", "门店编码": "T0020769"}
+        hit = _disambiguate_ticket_record(rec, self._roster())
+        assert hit and hit["市场"] == "上海市场"
+
+    def test_store_code_disambiguates_when_pcode_missing(self):
+        rec = {"顾问": "李敏", "顾问编码": "", "门店编码": "T0004175"}
+        hit = _disambiguate_ticket_record(rec, self._roster())
+        assert hit and hit["市场"] == "杭州市区商务商超"
+
+    def test_same_pcode_same_store_returns_none(self):
+        """用户 m08858：李萍同店同码两个真人保留 → None（无法区分，不取第一条）。"""
+        rec = {"顾问": "李萍", "顾问编码": "P0001971", "门店编码": "T0002437"}
+        assert _disambiguate_ticket_record(rec, self._roster()) is None
+
+    def test_unique_name_returns_itself(self):
+        rec = {"顾问": "张三", "顾问编码": "", "门店编码": ""}
+        hit = _disambiguate_ticket_record(rec, self._roster())
+        assert hit and hit["姓名"] == "张三"
+
+    def test_one_person_multi_phone_not_ambiguous(self):
+        """一人多号（人员ID相同）不应被判成同名多人（季莉萍3号）。"""
+        rec = {"顾问": "季莉萍", "顾问编码": "P0013039", "门店编码": "T0019570"}
+        hit = _disambiguate_ticket_record(rec, self._roster())
+        assert hit is not None
+        assert hit["市场"] == "秀禾店"
+
+    def test_health_code_ambiguous_constant(self):
+        assert HEALTH_CODE_AMBIGUOUS == 80

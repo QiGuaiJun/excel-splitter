@@ -40,6 +40,8 @@ def _reason_kind(reason):
         return "花名册冲突"
     if "多顾问" in s:
         return "多顾问"
+    if "无法区分" in s:
+        return "无法区分"
     if "收货人" in s:
         return "收货人兜底"
     if "手机号脏" in s:
@@ -134,6 +136,7 @@ HEALTH_SELF_UNIQUE = 100     # 自购手机号唯一命中
 HEALTH_CUSTOMER_UNIQUE = 100 # 顾客小票唯一命中
 HEALTH_RECEIVER_FALLBACK = 85 # 收货人手机号兜底
 HEALTH_MULTI_RECENT = 80     # 多顾问最近一单消歧
+HEALTH_CODE_AMBIGUOUS = 80   # 同市场同名：P码+门店码都相同，无法区分（用户 m08858「两个真人保留」）
 HEALTH_ROSTER_CONFLICT = 70  # 花名册冲突（异常）
 HEALTH_PHONE_DIRTY = 65      # 手机号脏（异常）
 HEALTH_RESIGNED = 60         # 顾问离职无接手（异常）
@@ -202,7 +205,7 @@ def _load_roster(cur):
         doubt_txt = {}
 
     cur.execute(
-        "SELECT p.id, p.员工姓名, p.所在部门, p.归属市场, p.岗位编码, p.岗位角色, "
+        "SELECT p.id, p.员工姓名, p.所在部门, p.归属市场, p.岗位编码, p.门店编码, p.岗位角色, "
         "       p.在职状态, ph.手机号 "
         "FROM dim_person p LEFT JOIN dim_person_phone ph ON ph.人员ID = p.id"
     )
@@ -223,7 +226,7 @@ def _load_roster(cur):
             reasons.append(doubt_txt[name])
         roster[p].append({
             "姓名": r["员工姓名"], "部门": r["所在部门"], "市场": r["归属市场"],
-            "编码": r["岗位编码"], "角色": r["岗位角色"],
+            "编码": r["岗位编码"], "门店编码": r["门店编码"], "角色": r["岗位角色"],
             "在职状态": r["在职状态"],
             "是否冲突": 1 if reasons else 0,
             "冲突原因": "；".join(reasons),
@@ -262,7 +265,8 @@ def _load_ticket(cur, alias=None):
         alias = _load_ticket_alias(cur)
     ticket = defaultdict(list)
     cur.execute(
-        "SELECT 消费者手机号, 健康顾问, 归属市场, 提单时间 FROM dim_ticket"
+        "SELECT 消费者手机号, 健康顾问, 健康顾问编码, 门店编码, 归属市场, 提单时间 "
+        "FROM dim_ticket"
     )
     for r in cur.fetchall():
         p, dirty = clean_phone(r["消费者手机号"])
@@ -272,6 +276,8 @@ def _load_ticket(cur, alias=None):
         advisor = alias.get(advisor, advisor)
         ticket[p].append({
             "顾问": advisor, "市场": r["归属市场"],
+            "顾问编码": (r.get("健康顾问编码") or "").strip(),
+            "门店编码": (r.get("门店编码") or "").strip(),
             "提单时间": r["提单时间"],
         })
     return ticket
@@ -309,6 +315,54 @@ def _pick_roster(matched):
         if m["在职状态"] == "在职":
             return m
     return matched[0]
+
+
+def _disambiguate_ticket_record(rec, roster_by_name):
+    """按 P 码 → 门店编码对「同市场同名」的多条主档记录消歧（2026-12-06 检查报告）。
+
+    背景：李敏(上海)、王娟(上海) 各有 2 人在同一市场，票面自带「健康顾问编码(P码)」
+    和「门店编码」，100% 有值，可精确定位到某一条主档记录。
+    - 一级：票面 P码 命中主档 岗位编码 → 唯一则采用。
+    - 二级：票面 门店编码 命中主档 门店编码 → 唯一则采用。
+    - 都不唯一（如同店同码的李萍两条）→ 返回 None，由调用方记「无法区分」80分，
+      绝不取第一条、不按姓名猜（用户 m08858：李萍两个真人保留）。
+
+    rec 需带 顾问编码/门店编码 字段（来自 _load_ticket）。
+    roster_by_name: {姓名: [主档记录...]}，记录需带 编码/门店编码/姓名/市场/在职状态。
+    """
+    name = (rec.get("顾问") or "").strip()
+    sibs = roster_by_name.get(name, [])
+    # roster 是按手机号建索引的：同一人多个号会出现多条记录。
+    # 必须先按 人员ID 去重，否则「一人多号」会被误判成「同名多人」。
+    seen_pid = set()
+    uniq = []
+    for r in sibs:
+        pid = r.get("人员ID")
+        key = pid if pid else ("name", r.get("编码"), r.get("门店编码"), r.get("市场"))
+        if key in seen_pid:
+            continue
+        seen_pid.add(key)
+        uniq.append(r)
+    sibs = uniq
+    if len(sibs) <= 1:
+        return sibs[0] if sibs else None
+    code = (rec.get("顾问编码") or "").strip()
+    store = (rec.get("门店编码") or "").strip()
+
+    def uniq(rows):
+        return rows[0] if len(rows) == 1 else None
+
+    # 一级：P码（岗位编码）
+    if code:
+        hit = uniq([r for r in sibs if (r.get("编码") or "").strip() == code])
+        if hit:
+            return hit
+    # 二级：门店编码
+    if store:
+        hit = uniq([r for r in sibs if (r.get("门店编码") or "").strip() == store])
+        if hit:
+            return hit
+    return None   # 同店同码/多码命中多人 → 无法区分
 
 
 def _ticket_advisor_resigned(name, market, status_by_name, status_by_name_market):
@@ -405,12 +459,15 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None,
     # 姓名 → 部门：自购从命中记录直接取；顾客（小票命中）按顾问姓名在这里回查，
     # 供 _display_market 把「非市场」替换成真实部门名（2026-12-02 用户决定）。
     dept_by_name = {}
+    roster_by_name = defaultdict(list)   # 同市场同名消歧用（P码→门店码）
     for recs in roster.values():
         for rec in recs:
             nm = (rec.get("姓名") or "").strip()
             dp = (rec.get("部门") or "").strip()
             if nm and dp and nm not in dept_by_name:
                 dept_by_name[nm] = dp
+            if nm:
+                roster_by_name[nm].append(rec)
 
     start, end_exclusive, label = parse_range(range_arg)
     step("读取订单", 15)
@@ -546,9 +603,30 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None,
             else:
                 rec = t[0]
                 flags = [(HEALTH_CUSTOMER_UNIQUE, "顾客小票唯一命中")]
+            # 2026-12-06：同市场同名二级消歧（P码→门店码）。
+            # 主档里同名人>1 时，用票面编码定位到唯一一条；P码+门店码都指向多人
+            # （如同店同码的李萍）→ 落「无法区分」80分，不猜、不取第一条。
+            hit = _disambiguate_ticket_record(rec, roster_by_name)
+            # 同样按人员ID去重后再判断是不是真的「同名多人」
+            _sibs = roster_by_name.get((rec.get("顾问") or "").strip(), [])
+            _pids = set(r.get("人员ID") for r in _sibs if r.get("人员ID"))
+            _n_people = len(_pids) if _pids else len(_sibs)
+            if hit is None and _n_people > 1:
+                flags.append((HEALTH_CODE_AMBIGUOUS,
+                              "同市场同名无法区分（P码%s/门店%s均指向多人）" %
+                              (rec.get("顾问编码") or "空", rec.get("门店编码") or "空")))
+                consultant = (rec["顾问"] or "").strip()
+                cvm = _display_market(rec["市场"], dept_by_name.get(consultant, ""))
+                health, reason = merge_health(flags)
+                results.append(_build_row(o, order_no, consultant, cvm, "顾客",
+                                          health, reason, 0))
+                stats["顾客"] += 1
+                if health <= HEALTH_THRESHOLD:
+                    stats["异常"] += 1
+                continue
+            # hit 唯一命中时不必改顾问名（票面已是标准名），离职判定仍按姓名的
+            # 保守口径；真正解决的是「无法区分」分支——绝不取第一条硬分。
             # 问题2延伸：小票命中的顾问若已离职，也要降级提示（之前完全没判）
-            # 2026-12-06 修正：同名多人时按 (姓名,市场) 消歧；有离职候选就降级，
-            # 不再被一条「在职」盖掉。
             if _ticket_advisor_resigned(rec["顾问"], rec["市场"],
                                         status_by_name, status_by_name_market):
                 flags.append((HEALTH_RESIGNED, "顾问离职"))
