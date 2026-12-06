@@ -483,6 +483,20 @@ class TestAddPersonAndOwn:
         assert (zid, "13626672992") in cur.phones
         assert (1, "13626672992") not in cur.phones
 
+    def test_missing_target_is_reported(self):
+        """目标人不存在时不再静默跳过，计入『目标人缺失』并留痕。"""
+        cur = WriteCursor(
+            [{"id": 1, "员工姓名": "刘言言", "在职状态": "在职"}],
+            [(1, "13916525080")],
+        )
+        stat = apply_decisions(cur, [
+            D(规则类型="号码归属", 识别姓名="刘言言", 识别手机号="13916525080",
+              目标值="不存在的人", 原话="以不存在的人为主", 来源="测试"),
+        ])
+        assert stat.get("目标人缺失") == 1
+        assert any(log[3] == "号码归属失败" for log in cur.logs), "应留痕"
+        assert (1, "13916525080") in cur.phones, "号码不应被挪走"
+
     def test_idempotent(self):
         import json
         cur = WriteCursor(

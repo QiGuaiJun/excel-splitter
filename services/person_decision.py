@@ -268,7 +268,13 @@ def apply_decisions(cur, decisions=None, dry=False):
         cur.execute("SELECT 人员ID FROM dim_person_phone WHERE 手机号=%s", (phone,))
         holder = cur.fetchone()
         if not tids:
-            stat["跳过"] += 1
+            # 2026-12-06：目标人不存在不再静默跳过——单独计数 + 留痕。
+            # 旧行为：储朝静写错字致规则悬空，号一直挂别人名下却无人知晓。
+            stat["目标人缺失"] = stat.get("目标人缺失", 0) + 1
+            if not dry:
+                _record(cur, (holder["人员ID"] if holder else 0), target, phone,
+                        "号码归属失败", target, "", "目标人「%s」不在主档，号码归属未执行" % target,
+                        _n(d["来源"]))
             continue
         if len(tids) > 1:
             # 目标姓名本身重名 —— 号码该归哪一个，这条规则没说是哪个，不能猜。
@@ -276,7 +282,7 @@ def apply_decisions(cur, decisions=None, dry=False):
             if holder and holder["人员ID"] in tids:
                 tids = [holder["人员ID"]]
             else:
-                stat["跳过"] += 1
+                stat["目标名重名待判"] = stat.get("目标名重名待判", 0) + 1
                 continue
         tid = tids[0]
         if holder and holder["人员ID"] == tid:
