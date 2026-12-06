@@ -279,6 +279,7 @@
         <h3>${esc(A.curTask)} · ${esc(rangeArg())} 分析结果</h3>
         <span class="spacer"></span>
         <a class="btn btn-ghost" href="/api/analysis/download?task_key=${encodeURIComponent(A.curTask)}&month=${encodeURIComponent(rangeArg())}">⬇ 下载明细总表</a>
+        <button class="btn btn-primary" onclick="AN_generateDelivery()">📦 生成交差文件</button>
         <button class="btn btn-ghost" onclick="AN_close()">关闭</button>
       </div>
       <div class="an-stats">
@@ -372,6 +373,39 @@
   }
 
   /* ---------- 初始化 ---------- */
+  /* ---------- 生成交差文件（按市场拆分 xlsx） ---------- */
+  window.AN_generateDelivery = async function(){
+    if(!A.lastBatch){ toast("请先运行分析，再生成交差文件", "err"); return; }
+    toast("正在打开文件夹选择窗口…");
+    let outDir = "";
+    try{
+      const r = await fetch("/api/delivery/browse_folder", {method:"POST"});
+      const j = await r.json();
+      if(j.ok && j.path){ outDir = j.path; }
+      else if(j.msg && !j.msg.includes("取消")){
+        // 弹窗不可用时允许直接粘贴路径
+        const typed = prompt("无法弹出选择窗口，请粘贴输出文件夹的完整路径：", "");
+        if(typed) outDir = typed.trim();
+      } else {
+        toast("已取消选择"); return;
+      }
+    }catch(e){ console.error(e); toast("选择文件夹失败", "err"); return; }
+    if(!outDir) return;
+
+    toast("正在生成交差文件，请稍候…");
+    try{
+      const r = await fetch("/api/delivery/generate", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({task_key:A.curTask||"jfqjg", batch:A.lastBatch, output_dir:outDir})
+      });
+      const j = await r.json();
+      if(!j.ok){ toast(j.msg||"生成失败", "err"); return; }
+      const d = j.data||{};
+      const extra = d["其他无法归属"] ? "（含 1 份「其他-无法归属」文件）" : "";
+      toast(`已生成 ${d["总文件数"]} 份文件 / ${d["总订单数"]} 单${extra} → ${outDir}`, "ok");
+    }catch(e){ console.error(e); toast("生成失败："+e.message, "err"); }
+  };
+
   async function init(){
     const m = currentMonthStr();
     A.curRangeStart = m;
