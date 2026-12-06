@@ -1,6 +1,6 @@
 {
   "name": "企微客户添加",
-  "updated": "2026-09-10 15:09:13",
+  "updated": "2026-11-26 15:58:59",
   "config": {
     "sheets": [
       "客户列表"
@@ -17,29 +17,33 @@
     ],
     "mask": {},
     "split_column": "归属市场",
-    "suffix": "-企微客户添加达成（0910）",
+    "suffix": "-企微客户添加达成（1220）",
     "summary": {
       "enabled": true,
       "groups": [
         {
-          "col": "添加人"
+          "col": "添加人",
+          "label": ""
         },
         {
-          "col": "归属市场"
-        },
-        {
-          "col": "门店名称"
+          "col": "门店名称",
+          "label": ""
         }
       ],
       "sums": [],
       "counts": [
         {
           "col": "添加时间",
-          "label": "记录数",
+          "label": "企微好友数",
           "distinct": false
         }
       ],
-      "sort_label": "记录数",
+      "order": [
+        "添加人",
+        "门店名称",
+        "企微好友数"
+      ],
+      "sort_label": "企微好友数",
       "sort_desc": true
     }
   }
