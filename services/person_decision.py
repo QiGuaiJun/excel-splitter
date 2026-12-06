@@ -335,14 +335,20 @@ def apply_decisions(cur, decisions=None, dry=False):
             # 用户 2026-12-03 口径：市场岗「所在部门」统一成标准市场名；职能岗保留真实部门名。
             if mkt and mkt != "职能部门":
                 dept = mkt
+            # 稳定业务键：与治理脚本 biz_key 同口径（姓名+号码+入职+来源哈希）。
+            # 重放补人也要有唯一键，否则 uk_bizkey 默认空串会撞。
+            import hashlib as _hl
+            _src = "用户判断补录:" + _n(d["来源"])
+            _raw = "|".join([name, phone, _n(attrs.get("入职")), _src])
+            _biz = _hl.sha1(_raw.encode("utf-8")).hexdigest()[:16]
             cur.execute("""
                 INSERT INTO dim_person
-                  (员工姓名,所在部门,归属市场,岗位角色,在职状态,入职时间,离职时间,来源表,是否健康顾问)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
-            """, (name, dept, mkt,
+                  (业务键,员工姓名,所在部门,归属市场,岗位角色,在职状态,入职时间,离职时间,来源表,是否健康顾问)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            """, (_biz, name, dept, mkt,
                   role, _n(attrs.get("在职状态")),
                   attrs.get("入职") or None, attrs.get("离职") or None,
-                  "用户判断补录:" + _n(d["来源"]), flag))
+                  _src, flag))
             cur.execute("SELECT id FROM dim_person WHERE 员工姓名=%s", (name,))
             pid = cur.fetchone()["id"]
             _record(cur, pid, name, phone, "补录人员", "", name,
@@ -480,14 +486,20 @@ def apply_decisions(cur, decisions=None, dry=False):
     # 用户会以为这些都还没处理。
     if not dry:
         done = 0
+        bystander = 0   # 顺带结案：规则按宽键（人员ID）命中、未必逐条对应的
 
-        def _close(ctype, where_sql, where_args, note):
-            nonlocal done
+        def _close(ctype, where_sql, where_args, note, precise=True):
+            """precise=True 算『真解决』；False 算『顺带结案』（按人员ID宽匹配）。"""
+            nonlocal done, bystander
             cur.execute(
                 "UPDATE dim_person_conflict SET 待裁决=0, 裁决结果=%s, 裁决人='用户'"
                 " WHERE 待裁决=1 AND 冲突类型=%s AND " + where_sql,
                 tuple([note[:255], ctype] + list(where_args)))
-            done += (getattr(cur, "rowcount", 0) or 0)
+            n = getattr(cur, "rowcount", 0) or 0
+            if precise:
+                done += n
+            else:
+                bystander += n
 
         for d in decisions:
             rtype = d["规则类型"]
@@ -496,23 +508,27 @@ def apply_decisions(cur, decisions=None, dry=False):
             note = ("已按用户判断处理（%s）：" % rtype) + _n(d["原话"])[:120]
 
             if rtype in ("同号合并", "号码归属", "号码作废", "补人并归属"):
-                # 同号冲突按手机号结案（冲突行上一定带得出手机号）
+                # 同号冲突按手机号精确结案（冲突行上一定带得出手机号）
                 if not phone:
                     continue
                 _close("同号不同名", "涉及手机号=%s", (phone,), note)
 
             elif rtype == "同号分离":
                 # 用户判「是两个人（号码复用/填错）」：不动数据，只把这个号上的冲突结案。
-                # 按人员ID 结，因为脏数据（手机号 0）用手机号结会连坐。
-                ids = _person_ids(cur, name, phone)
-                for pid in ids:
-                    _close("同号不同名", "涉及人员ID=%s", (pid,), note)
+                # 精确口径：优先按手机号；手机号是脏值(0/空)时才按人员ID宽匹配并记为顺带。
+                if phone and phone != "0":
+                    _close("同号不同名", "涉及手机号=%s", (phone,), note)
+                else:
+                    ids = _person_ids(cur, name, phone)
+                    for pid in ids:
+                        _close("同号不同名", "涉及人员ID=%s", (pid,), note, precise=False)
 
             elif rtype == "定状态":
+                # 定状态规则用姓名+手机双键定位人；结案按人员ID是"顺带"（同人其它状态冲突也被关）
                 ids = _person_ids(cur, name, phone)
                 for pid in ids:
-                    _close("人事表在职离职并存", "涉及人员ID=%s", (pid,), note)
-                    _close("花名册与人事表状态不一致", "涉及人员ID=%s", (pid,), note)
+                    _close("人事表在职离职并存", "涉及人员ID=%s", (pid,), note, precise=False)
+                    _close("花名册与人事表状态不一致", "涉及人员ID=%s", (pid,), note, precise=False)
 
             elif rtype in ("同名人合并", "确认分离"):
                 ids = _person_ids(cur, name, phone)
@@ -537,9 +553,11 @@ def apply_decisions(cur, decisions=None, dry=False):
                                 """, (pid,))
                             stat["跳过"] += 1
                             continue
+                # 同名多人按姓名+人员ID结；同名的多人冲突本就是一组，算真解决。
                 for pid in ids:
                     _close("同名多人待裁决", "涉及人员ID=%s", (pid,), note)
 
         stat["结案"] = done
+        stat["顺带结案"] = bystander
 
     return stat

@@ -151,9 +151,14 @@ class WriteCursor(FakeCursor):
             return
         if s.startswith("INSERT INTO dim_person "):
             new_id = max(self.people.keys(), default=0) + 1
+            # 新版 INSERT 列序：(业务键,姓名,部门,市场,岗位角色,在职状态,入职,离职,来源,健康顾问)
+            # 兼容旧版（无业务键）：(姓名,部门,市场,岗位角色,在职状态,...)
+            if len(p) >= 10 and p[0] and len(p[0]) == 16:
+                nm, role, status = p[1], p[4], p[5]
+            else:
+                nm, role, status = p[0], (p[3] if len(p) > 3 else ""), (p[4] if len(p) > 4 else "")
             self.people[new_id] = {
-                "id": new_id, "员工姓名": p[0], "在职状态": p[4] if len(p) > 4 else "",
-                "岗位角色": p[3] if len(p) > 3 else "",
+                "id": new_id, "员工姓名": nm, "在职状态": status, "岗位角色": role,
             }
             self._last, self._queue = [], []
             return
@@ -558,7 +563,22 @@ class TestCloseConflict:
             D(规则类型="号码归属", 识别姓名="丁月艳", 识别手机号="13587267950",
               目标值="丁月艳"),
         ])
-        assert stat["结案"] == 1
+        assert stat["结案"] == 1          # 按手机号精确结案 = 真解决
+        assert stat.get("顺带结案", 0) == 0
+        assert cur.conflicts[0]["待裁决"] == 0
+
+    def test_dirty_phone_close_is_bystander(self):
+        """手机号是脏值0时按人员ID宽匹配结案，计入『顺带结案』而非『真解决』。"""
+        cur = WriteCursor(
+            [{"id": 1, "员工姓名": "陈向伟", "在职状态": ""}],
+            [],
+            conflicts=[{"涉及人员ID": 1, "涉及手机号": "0",
+                        "冲突类型": "同号不同名", "待裁决": 1}],
+        )
+        stat = apply_decisions(cur, [
+            D(规则类型="同号分离", 识别姓名="陈向伟", 识别手机号="0", 原话="为两人"),
+        ])
+        assert stat.get("顺带结案", 0) == 1
         assert cur.conflicts[0]["待裁决"] == 0
 
 
