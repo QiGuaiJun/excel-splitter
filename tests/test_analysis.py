@@ -24,6 +24,8 @@ from api.analysis import (
     HEALTH_SELF_UNIQUE,
     _build_row,
     _customer_market,
+    _customer_roster_rec,
+    _roster_code,
     _disambiguate_ticket_record,
     _display_market,
     _json_row,
@@ -458,6 +460,34 @@ class TestTicketCodeDisambiguation:
         two = [{"姓名": "李萍", "市场": "金华销售部", "人员ID": 1},
                {"姓名": "李萍", "市场": "宁波商务商超", "人员ID": 2}]
         assert _customer_market(None, rec, {"李萍": two}) == "宁波商务商超"
+
+
+class TestCustomerCodePassthrough:
+    """用户 m09535：顾客单「明明有人员编码却没显示」——顾客分支漏传 code。"""
+
+    def test_unique_name_code(self):
+        """主档唯一名有编码 → 顾客单必须带出编码。"""
+        rec = {"顾问": "周美华", "市场": "上海市场"}
+        solo = {"姓名": "周美华", "市场": "上海市场", "编码": "P0002652", "人员ID": 1}
+        hit = _customer_roster_rec(None, rec, {"周美华": [solo]})
+        assert _roster_code(hit) == "P0002652"
+
+    def test_disambiguated_code(self):
+        """消歧命中哪条主档，就用哪条的编码。"""
+        rec = {"顾问": "李敏", "市场": "", "顾问编码": "P0011880", "门店编码": ""}
+        rbn = {"李敏": [
+            {"姓名": "李敏", "编码": "P0000730", "市场": "杭州市区商务商超", "人员ID": 1},
+            {"姓名": "李敏", "编码": "P0011880", "市场": "上海市场", "人员ID": 2},
+        ]}
+        hit = _disambiguate_ticket_record(rec, rbn)
+        assert _roster_code(hit) == "P0011880"
+
+    def test_ambiguous_no_code(self):
+        """无法消歧时不猜编码，与市场兜底一致。"""
+        rec = {"顾问": "李萍", "市场": "宁波商务商超"}
+        two = [{"姓名": "李萍", "编码": "P0001971", "市场": "宁波商务商超", "人员ID": 1},
+               {"姓名": "李萍", "编码": "P0001971", "市场": "宁波商务商超", "人员ID": 2}]
+        assert _roster_code(_customer_roster_rec(None, rec, {"李萍": two})) == ""
 
     def test_health_code_ambiguous_constant(self):
         assert HEALTH_CODE_AMBIGUOUS == 80

@@ -365,13 +365,12 @@ def _disambiguate_ticket_record(rec, roster_by_name):
     return None   # 同店同码/多码命中多人 → 无法区分
 
 
-def _customer_market(hit, rec, roster_by_name):
-    """顾客单归属市场（2026-12-06 用户拍板：统一按主档市场）。
-
-    - 有消歧后的主档记录 → 用主档归属市场；
-    - 无消歧但主档该姓名只有 1 人 → 用该人市场；
-    - 同名多人无法消歧 → 用票面小票市场兜底（不猜）。
-    小票市场本身是历史事实，不改写库里数据。
+def _customer_roster_rec(hit, rec, roster_by_name):
+    """顾客单定位到的主档记录（与市场消歧同一口径）。
+    - 有消歧 hit → 用它；
+    - 无 hit 但主档该姓名只有 1 人 → 用该人；
+    - 同名多人无法消歧 → None（不猜）。
+    归属市场与「人员编码」都从这条记录取，保证二者一致。
     """
     src = hit
     if src is None:
@@ -380,8 +379,25 @@ def _customer_market(hit, rec, roster_by_name):
         pool = pids or set(range(len(sibs)))
         if len(pool) == 1 and sibs:
             src = sibs[0]
+    return src
+
+
+def _customer_market(hit, rec, roster_by_name):
+    """顾客单归属市场（2026-12-06 用户拍板：统一按主档市场）。
+
+    - 有消歧后的主档记录 → 用主档归属市场；
+    - 无消歧但主档该姓名只有 1 人 → 用该人市场；
+    - 同名多人无法消歧 → 用票面小票市场兜底（不猜）。
+    小票市场本身是历史事实，不改写库里数据。
+    """
+    src = _customer_roster_rec(hit, rec, roster_by_name)
     mk = (src.get("市场") or "").strip() if src else ""
     return mk or (rec.get("市场") or "").strip()
+
+
+def _roster_code(rec):
+    """从主档记录取人员编码；没有则返回空串。"""
+    return (rec.get("编码") or "").strip() if rec else ""
 
 
 def _ticket_advisor_resigned(name, market, status_by_name, status_by_name_market):
@@ -637,9 +653,12 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None,
                 consultant = (rec["顾问"] or "").strip()
                 cvm = _display_market(_customer_market(hit, rec, roster_by_name),
                                       dept_by_name.get(consultant, ""))
+                # 人员编码：与市场同口径，优先从消歧到的主档记录取（用户 m09535：有编码却没显示）
+                _cust_rec = _customer_roster_rec(hit, rec, roster_by_name)
+                _code = _roster_code(_cust_rec)
                 health, reason = merge_health(flags)
                 results.append(_build_row(o, order_no, consultant, cvm, "顾客",
-                                          health, reason, 0))
+                                          health, reason, 0, _code))
                 stats["顾客"] += 1
                 if health <= HEALTH_THRESHOLD:
                     stats["异常"] += 1
@@ -656,8 +675,10 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None,
             consultant = (rec["顾问"] or "").strip()
             cvm = _display_market(_customer_market(hit, rec, roster_by_name),
                                   dept_by_name.get(consultant, ""))
+            _cust_rec = _customer_roster_rec(hit, rec, roster_by_name)
+            _code = _roster_code(_cust_rec)
             results.append(_build_row(o, order_no, rec["顾问"], cvm, "顾客",
-                                      health, reason, 0))
+                                      health, reason, 0, _code))
             stats["顾客"] += 1
             if health <= HEALTH_THRESHOLD:
                 stats["异常"] += 1
