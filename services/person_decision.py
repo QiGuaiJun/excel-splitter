@@ -301,12 +301,14 @@ def apply_decisions(cur, decisions=None, dry=False):
     # 先把这个人补进 dim_person（属性编码在目标值 JSON 里），再把号码判给他。
     # 这样重建主档后重放仍能自动补回，不会漏。
     # 目标值 JSON: {"姓名":..,"部门":..,"市场":..,"岗位角色":..,"在职状态":..,"入职":..,"离职":..}
+    # 手机号可为空：源权威表里有完整记录、但从未进主档的人，直接补录即可。
+    # （例：小票上出现的顾问名在人事表在职/离职 sheet 有 P 码+岗位+市场，却没有手机号。）
     for d in decisions:
         if d["规则类型"] != "补人并归属":
             continue
         raw = _n(d["目标值"])
         phone = _n(d["识别手机号"])
-        if not raw or not phone:
+        if not raw:
             stat["跳过"] += 1
             continue
         try:
@@ -345,6 +347,12 @@ def apply_decisions(cur, decisions=None, dry=False):
             pid = cur.fetchone()["id"]
             _record(cur, pid, name, phone, "补录人员", "", name,
                     "用户判断补人：" + _n(d["原话"]), _n(d["来源"]))
+        # 无手机号的人：补录完成即结束，幂等（下次按姓名查到已存在直接跳过）。
+        if not phone:
+            # 只有真正新插入时才计数：row 已存在说明是重放，不计。
+            if not row and not dry:
+                stat["补人并归属"] = stat.get("补人并归属", 0) + 1
+            continue
         # 号码判给此人
         cur.execute("SELECT 人员ID FROM dim_person_phone WHERE 手机号=%s", (phone,))
         holder = cur.fetchone()

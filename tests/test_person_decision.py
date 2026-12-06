@@ -490,6 +490,27 @@ class TestAddPersonAndOwn:
         assert stat["补人并归属"] == 0
         assert len(cur.people) == 1
 
+    def test_add_person_without_phone(self):
+        """无手机号的人：只补进主档不归属号码，且二次重放幂等。"""
+        import json
+        cur = WriteCursor(
+            [{"id": 1, "员工姓名": "张三", "在职状态": "在职"}],
+            [],
+        )
+        rule = D(规则类型="补人并归属", 识别姓名="章燕", 识别手机号="",
+                 目标值=json.dumps({"姓名": "章燕", "部门": "绍兴商务商超", "市场": "绍兴商务商超",
+                                     "岗位角色": "兼职", "在职状态": "在职"}, ensure_ascii=False),
+                 原话="别名自检补人", 来源="别名自检A类")
+        stat = apply_decisions(cur, [rule])
+        assert stat["补人并归属"] == 1
+        assert any(p["员工姓名"] == "章燕" for p in cur.people.values())
+        # 无号码：phones 不变
+        assert cur.phones == []
+        # 二次重放不重复补
+        stat2 = apply_decisions(cur, [rule])
+        assert stat2["补人并归属"] == 0
+        assert sum(1 for p in cur.people.values() if p["员工姓名"] == "章燕") == 1
+
 
 class TestPhoneVoid:
     """用户判为脏号（不同人共用）时，号码谁都不持有，且重放幂等。"""
