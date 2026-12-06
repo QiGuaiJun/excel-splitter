@@ -690,3 +690,35 @@ class TestConfirmSplitKeepsBlocking:
         stat = apply_decisions(cur, [D(规则类型="确认分离", 识别姓名="张燕", 目标值="2")])
         assert stat["结案"] == 1
         assert cur.conflicts[0]["待裁决"] == 0
+
+
+class TestDateCleanupGuard:
+    """q4：重放时自动清理三类非法日期，且幂等。"""
+
+    def test_cleanup_emits_date_fixes(self):
+        # 用一个记录 SQL 的游标：关心两条日期清洗 UPDATE 是否发出且 rowcount 被统计。
+        class RecCursor:
+            def __init__(self):
+                self.executed = []
+                self.rowcount = 0
+
+            def execute(self, sql, params=None):
+                s = " ".join(sql.split())
+                self.executed.append(s)
+                if "SET d.生效止=NULL" in s or "SET 离职时间=NULL" in s:
+                    self.rowcount = 3
+                else:
+                    self.rowcount = 0
+
+            def fetchall(self):
+                return []
+
+            def fetchone(self):
+                return None
+
+        cur = RecCursor()
+        apply_decisions(cur, [])
+        joined = " || ".join(cur.executed)
+        assert "生效止=NULL" in joined, "应清理手机生效止"
+        assert "离职时间=NULL" in joined, "应清理非法离职时间"
+

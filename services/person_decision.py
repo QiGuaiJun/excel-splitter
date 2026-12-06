@@ -401,7 +401,11 @@ def apply_decisions(cur, decisions=None, dry=False):
                 continue
             cur.execute("UPDATE dim_person SET 在职状态=%s WHERE id=%s", (new, pid))
             if new == "在职":
+                # 2026-12-06 修复：定状态为在职时，必须同时清空手机号上的「生效止」。
+                # 否则旧离职记录写进 dim_person_phone.生效止，重放改成在职后
+                # 生效起>生效止（152条），号码时间区间不可用。
                 cur.execute("UPDATE dim_person SET 离职时间=NULL WHERE id=%s", (pid,))
+                cur.execute("UPDATE dim_person_phone SET 生效止=NULL WHERE 人员ID=%s", (pid,))
             _record(cur, pid, name, phone, "在职状态", old, new,
                     "用户判断：" + _n(d["原话"]), _n(d["来源"]))
             stat["定状态"] += 1
@@ -480,6 +484,26 @@ def apply_decisions(cur, decisions=None, dry=False):
             _record(cur, pid, name, phone, "归属市场", old, new,
                     "用户判断：" + _n(d["原话"]), _n(d["来源"]))
             stat["定市场"] += 1
+
+    # ---- 4.9) 日期合法性清洗（用户 2026-12-06 拍板 q4：自动清理非法日期）----
+    # 三类非法：①生效起>生效止 ②生效止<入职 ③入职>离职。
+    # 规则：在职清空生效止/离职时间；生效起>止清空生效止；入职>离职清空离职时间（入职是权威）。
+    if not dry:
+        # ①+② 手机号生效止非法
+        cur.execute("""
+            UPDATE dim_person_phone d JOIN dim_person p ON p.id=d.人员ID
+               SET d.生效止=NULL
+             WHERE d.生效止 IS NOT NULL
+               AND (d.生效起 IS NOT NULL AND d.生效起>d.生效止
+                    OR (p.入职时间 IS NOT NULL AND d.生效止<p.入职时间))
+        """)
+        stat["清理生效止"] = getattr(cur, "rowcount", 0) or 0
+        # ③ 入职>离职：清空离职时间（保留入职，入职来自人事表更权威）
+        cur.execute("""
+            UPDATE dim_person SET 离职时间=NULL
+             WHERE 入职时间 IS NOT NULL AND 离职时间 IS NOT NULL AND 入职时间>离职时间
+        """)
+        stat["清理离职时间"] = getattr(cur, "rowcount", 0) or 0
 
     # ---- 5) 结案：把用户已经明确表态过的冲突标为已裁决 ----
     # 否则数据已经按用户的意思改好了，冲突清单还挂着「待裁决」，
