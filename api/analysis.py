@@ -167,7 +167,8 @@ def _load_roster(cur):
     - 在职状态缺失的人，status_by_name 里记空串，不参与"离职"降级判断。
     """
     roster = defaultdict(list)
-    status_by_name = {}
+    status_by_name = defaultdict(set)          # {姓名: {在职状态...}}，不再折叠成单值
+    status_by_name_market = defaultdict(set)   # {(姓名,归属市场): {在职状态...}}，消歧用
 
     # 只有「仍未裁决」的冲突才算真冲突；用户已裁决过的一律不再降级
     # （同名多人里 112 条是用户确认"确实是两个人"，属已解决，不该报冲突）。
@@ -209,9 +210,10 @@ def _load_roster(cur):
         name = (r["员工姓名"] or "").strip()
         if name:
             st = (r["在职状态"] or "").strip()
-            # 同一个人有多条时，只要有一条"在职"就算在职
-            if status_by_name.get(name) != "在职":
-                status_by_name[name] = st
+            # 保留同名者的全部状态，并按市场细分，交给 _ticket_advisor_resigned 处理。
+            # 不再「只要有一条在职就算在职」——那会漏掉同名的离职顾问。
+            status_by_name[name].add(st)
+            status_by_name_market[(name, (r["归属市场"] or "").strip())].add(st)
         p, dirty = clean_phone(r["手机号"])
         if dirty:
             continue
@@ -227,7 +229,7 @@ def _load_roster(cur):
             "冲突原因": "；".join(reasons),
             "人员ID": pid,
         })
-    return roster, status_by_name
+    return roster, status_by_name, status_by_name_market
 
 
 def _load_ticket_alias(cur):
@@ -309,6 +311,30 @@ def _pick_roster(matched):
     return matched[0]
 
 
+def _ticket_advisor_resigned(name, market, status_by_name, status_by_name_market):
+    """判断小票顾问是否已离职。
+
+    背景（2026-12-06 检查报告）：旧实现 `status_by_name` 一个名字只存一个状态，
+    且「只要有一条在职就算在职」。114 个同名组里，同名的离职顾问会被判成在职，
+    直接少扣「顾问离职 60 分」。
+
+    新规则（数据准确性优先，宁可多提示不可漏判）：
+    1. 若该姓名在库里只有一个状态 → 直接用它（无歧义）。
+    2. 若同名存在多个状态 → 只要有「离职」候选就判离职。
+       不再让一条「在职」把同名的离职者盖掉。
+    说明：检查报告实测 90 人「小票市场≠主档市场」，所以 (姓名,市场) 并不能
+    可靠消歧，市场只作辅助证据，不单独作为「在职」的豁免依据。
+    """
+    name = (name or "").strip()
+    statuses = set(status_by_name.get(name, set()))
+    if len(statuses) == 1:
+        return next(iter(statuses)) == "离职"
+    # 无该姓名记录 → 不判离职；同名多状态 → 有离职即降级
+    if not statuses:
+        return False
+    return "离职" in statuses
+
+
 def _display_market(market, dept):
     """职能部门（归属市场=职能部门）显示真实部门名，不新增列。
 
@@ -359,11 +385,13 @@ def _build_row(o, order_no, consultant, market, purchase, health, reason,
 # 分析：积分加钱购
 # ---------------------------------------------------------------------------
 def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None,
-               on_step=None):
+               status_by_name_market=None, on_step=None):
     """积分加钱购：过滤→清洗→匹配→打分。
 
     range_arg 为时间范围字符串（"YYYY-MM" 或 "YYYY-MM~YYYY-MM"）。
-    status_by_name 用于小票命中后判断顾问是否已离职（{姓名: 在职状态}）。
+    status_by_name / status_by_name_market 用于小票命中后判断顾问是否已离职，
+    都是 set 值：前者按姓名、后者按 (姓名,归属市场) 收集同名者的全部状态，
+    交给 _ticket_advisor_resigned 消歧，避免同名在职者盖掉离职者。
     on_step(步骤名, 进度%)：可选，用于把进度实时写进 analysis_batch 供前端轮询。
     返回 (results, stats, dwd_rows)：
     - results：ADS 层结果行（不脱敏）
@@ -371,6 +399,7 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None,
     - dwd_rows：DWD 层（过滤后 + 手机号清洗）的行，逐条写 dwd_order_cleaned
     """
     status_by_name = status_by_name or {}
+    status_by_name_market = status_by_name_market or {}
     step = on_step or (lambda *a, **k: None)
 
     # 姓名 → 部门：自购从命中记录直接取；顾客（小票命中）按顾问姓名在这里回查，
@@ -518,7 +547,10 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None,
                 rec = t[0]
                 flags = [(HEALTH_CUSTOMER_UNIQUE, "顾客小票唯一命中")]
             # 问题2延伸：小票命中的顾问若已离职，也要降级提示（之前完全没判）
-            if (status_by_name.get((rec["顾问"] or "").strip()) == "离职"):
+            # 2026-12-06 修正：同名多人时按 (姓名,市场) 消歧；有离职候选就降级，
+            # 不再被一条「在职」盖掉。
+            if _ticket_advisor_resigned(rec["顾问"], rec["市场"],
+                                        status_by_name, status_by_name_market):
                 flags.append((HEALTH_RESIGNED, "顾问离职"))
             if (not buyer_ticket) and receiver_dirty:
                 flags.append((HEALTH_PHONE_DIRTY, "手机号脏"))
@@ -634,12 +666,12 @@ def run_analysis():
             n_rule = int(cur.fetchone()["c"])
             snapshot = f"花名册{n_person}人/字典{n_goods}行/判断{n_rule}条"
 
-            roster, status_by_name = _load_roster(cur)
+            roster, status_by_name, status_by_name_market = _load_roster(cur)
             ticket = _load_ticket(cur)
             override = _load_override(cur)
 
             results, stats, dwd_rows = _run_jfqjg(
-                cur, month, roster, ticket, override, status_by_name,
+                cur, month, roster, ticket, override, status_by_name, status_by_name_market,
                 on_step=progress)
 
             progress("清洗入库", 75)

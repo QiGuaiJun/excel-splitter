@@ -27,6 +27,7 @@ from api.analysis import (
     _load_ticket,
     _pick_roster,
     _reason_kind,
+    _ticket_advisor_resigned,
     clean_phone,
     mask_phone,
     merge_health,
@@ -237,6 +238,32 @@ class TestRosterRecordShape:
         rec = {"部门": "湖州商务商超部", "市场": ""}
         market = (rec.get("市场") or "").strip() or rec["部门"]
         assert market == "湖州商务商超部"
+
+
+class TestTicketAdvisorResigned:
+    """小票顾问离职判定：同名多人时不能被一条「在职」盖掉离职者。"""
+
+    def test_single_name_in_service(self):
+        assert _ticket_advisor_resigned("张三", "湖州商务商超",
+                                        {"张三": {"在职"}},
+                                        {("张三", "湖州商务商超"): {"在职"}}) is False
+
+    def test_single_name_resigned(self):
+        assert _ticket_advisor_resigned("张三", "湖州商务商超",
+                                        {"张三": {"离职"}},
+                                        {("张三", "湖州商务商超"): {"离职"}}) is True
+
+    def test_same_name_ambiguous_any_resigned_wins(self):
+        # 旧逻辑：status_by_name["张三"]="在职" → 漏判离职
+        statuses = {"张三": {"在职", "离职"}}
+        by_market = {("张三", "上海市场"): {"离职"}, ("张三", "金华销售部"): {"在职"}}
+        # 市场精确命中离职
+        assert _ticket_advisor_resigned("张三", "上海市场", statuses, by_market) is True
+        # 市场精确命中在职，但全局有同名离职 → 仍降级（宁可多提示）
+        assert _ticket_advisor_resigned("张三", "金华销售部", statuses, by_market) is True
+
+    def test_unknown_name_not_resigned(self):
+        assert _ticket_advisor_resigned("查无此人", "湖州", {}, {}) is False
 
 
 class TestReasonKind:
