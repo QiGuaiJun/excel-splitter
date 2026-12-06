@@ -437,20 +437,28 @@ def _roster_code(rec):
     return (rec.get("编码") or "").strip() if rec else ""
 
 
-def _ticket_advisor_resigned(name, market, status_by_name, status_by_name_market):
+def _ticket_advisor_resigned(name, market, status_by_name, status_by_name_market=None,
+                             hit=None):
     """判断小票顾问是否已离职。
 
     背景（2026-12-06 检查报告）：旧实现 `status_by_name` 一个名字只存一个状态，
     且「只要有一条在职就算在职」。114 个同名组里，同名的离职顾问会被判成在职，
     直接少扣「顾问离职 60 分」。
 
-    新规则（数据准确性优先，宁可多提示不可漏判）：
-    1. 若该姓名在库里只有一个状态 → 直接用它（无歧义）。
-    2. 若同名存在多个状态 → 只要有「离职」候选就判离职。
-       不再让一条「在职」把同名的离职者盖掉。
+    规则（按可信度从高到低）：
+    1. hit 唯一命中（票面 P码/门店码已把同名人收敛到 1 条主档记录）→ 直接用这条
+       记录的「在职状态」。这是最准的：2026-12-06 实测 8113 张票因为「同名里有
+       一个离职」被误扣 60 分，而票面编码其实精确指向在职的那个人
+       （吴杭英 2362 票、朱月华 1125 票、王娟 529 票、胡艳 565 票…）。
+    2. hit 为空/状态为空 → 回落姓名口径：姓名只有一个状态就直接用；
+       同名多状态则「有离职即判离职」（宁可多提示不可漏判）。
     说明：检查报告实测 90 人「小票市场≠主档市场」，所以 (姓名,市场) 并不能
     可靠消歧，市场只作辅助证据，不单独作为「在职」的豁免依据。
     """
+    if hit is not None:
+        st = (hit.get("在职状态") or "").strip()
+        if st in ("在职", "离职"):
+            return st == "离职"
     name = (name or "").strip()
     statuses = set(status_by_name.get(name, set()))
     if len(statuses) == 1:
@@ -700,11 +708,12 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None,
                 if health <= HEALTH_THRESHOLD:
                     stats["异常"] += 1
                 continue
-            # hit 唯一命中时不必改顾问名（票面已是标准名），离职判定仍按姓名的
-            # 保守口径；真正解决的是「无法区分」分支——绝不取第一条硬分。
-            # 问题2延伸：小票命中的顾问若已离职，也要降级提示（之前完全没判）
+            # hit 唯一命中时不必改顾问名（票面已是标准名）；离职判定直接用命中的
+            # 那条主档记录的状态——按姓名保守口径会把「同名在职者」的票也算成离职。
+            # 无法区分（hit 为空）时已在上面按 80 分单独处理，不会走到这里。
             if _ticket_advisor_resigned(rec["顾问"], rec["市场"],
-                                        status_by_name, status_by_name_market):
+                                        status_by_name, status_by_name_market,
+                                        hit=hit):
                 flags.append((HEALTH_RESIGNED, "顾问离职"))
             if (not buyer_ticket) and receiver_dirty:
                 flags.append((HEALTH_PHONE_DIRTY, "手机号脏"))

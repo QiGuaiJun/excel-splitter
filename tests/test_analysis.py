@@ -321,6 +321,29 @@ class TestTicketAdvisorResigned:
     def test_unknown_name_not_resigned(self):
         assert _ticket_advisor_resigned("查无此人", "湖州", {}, {}) is False
 
+    def test_disambiguated_hit_overrides_name_level(self):
+        """票面 P码/门店码已把同名人收敛到 1 条 → 按这条的状态判，不再按姓名保守口径。
+
+        2026-12-06 实测：吴杭英(1在职1离职) 2362 张票、王娟 529 张、胡艳 565 张，
+        票面编码其实精确指向在职的那个人，却因为「同名里有离职」被统一扣离职分。
+        """
+        statuses = {"吴杭英": {"在职", "离职"}}
+        in_service = {"姓名": "吴杭英", "在职状态": "在职", "编码": "P0008640"}
+        resigned = {"姓名": "吴杭英", "在职状态": "离职", "编码": "P0002184"}
+        assert _ticket_advisor_resigned("吴杭英", "义乌销售部", statuses, {}, hit=in_service) is False
+        assert _ticket_advisor_resigned("吴杭英", "百货特渠", statuses, {}, hit=resigned) is True
+
+    def test_hit_without_status_falls_back_to_name_rule(self):
+        """命中的记录状态是空 → 回落到姓名口径（宁可多提示）。"""
+        statuses = {"李萍": {"在职", "离职"}}
+        blank = {"姓名": "李萍", "在职状态": ""}
+        assert _ticket_advisor_resigned("李萍", "宁波商务商超", statuses, {}, hit=blank) is True
+
+    def test_no_hit_keeps_conservative_rule(self):
+        """无法消歧（hit 为空）时行为不变，避免悄悄放宽阈值。"""
+        statuses = {"李萍": {"在职", "离职"}}
+        assert _ticket_advisor_resigned("李萍", "宁波商务商超", statuses, {}) is True
+
 
 class TestReasonKind:
     """_reason_kind 把长串健康值原因归成筛选条上的主因。
