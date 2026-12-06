@@ -1299,7 +1299,7 @@ def run_log():
 
 @bp.route("/analysis/download", methods=["GET"])
 def download_result():
-    """下载某任务某区间明细总表（CSV：前10列固定顺序 + 末尾健康值/健康值原因，脱敏）。
+    """下载某任务某区间明细总表（CSV：前10列固定顺序 + 末尾健康值/健康值原因；不脱敏，用户 m09719）。
 
     query: task_key, month 或 batch
     """
@@ -1346,7 +1346,8 @@ def download_result():
             src = col_map[c]
             v = r.get(src)
             if c == "买家手机号":
-                v = mask_phone(v)          # 下载时脱敏（ADS 存的是完整号）
+                # 用户 m09719：明细总表不脱敏，ADS 存完整号就原样输出。
+                v = v if v is not None else ""
             elif c == "商品实际成交金额":
                 v = trim_amount(v)         # 下载时去尾零（ADS 存的是原始值）
             elif c == "订单创建时间" and v:
