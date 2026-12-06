@@ -23,6 +23,7 @@ from api.analysis import (
     HEALTH_ROSTER_CONFLICT,
     HEALTH_SELF_UNIQUE,
     _build_row,
+    _customer_market,
     _disambiguate_ticket_record,
     _display_market,
     _json_row,
@@ -438,6 +439,25 @@ class TestTicketCodeDisambiguation:
         hit = _disambiguate_ticket_record(rec, self._roster())
         assert hit is not None
         assert hit["市场"] == "秀禾店"
+
+    def test_customer_market_uses_roster(self):
+        """用户拍板：报表统一按主档市场，顾客单也用主档归属市场。"""
+        rec = {"顾问": "杨月华", "市场": "杭州市区商务商超"}
+        hit = {"姓名": "杨月华", "市场": "绍嘉湖OTC"}
+        rbn = {"杨月华": [hit]}
+        assert _customer_market(hit, rec, rbn) == "绍嘉湖OTC"
+
+    def test_customer_market_unique_name_falls_back_to_roster(self):
+        rec = {"顾问": "朱燕", "市场": "上海市场"}
+        solo = {"姓名": "朱燕", "市场": "湖州商务商超", "人员ID": 1}
+        assert _customer_market(None, rec, {"朱燕": [solo]}) == "湖州商务商超"
+
+    def test_customer_market_ambiguous_keeps_ticket(self):
+        """同名多人无法消歧时用票面市场兜底，不猜。"""
+        rec = {"顾问": "李萍", "市场": "宁波商务商超"}
+        two = [{"姓名": "李萍", "市场": "金华销售部", "人员ID": 1},
+               {"姓名": "李萍", "市场": "宁波商务商超", "人员ID": 2}]
+        assert _customer_market(None, rec, {"李萍": two}) == "宁波商务商超"
 
     def test_health_code_ambiguous_constant(self):
         assert HEALTH_CODE_AMBIGUOUS == 80

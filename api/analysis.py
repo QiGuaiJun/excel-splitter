@@ -365,6 +365,25 @@ def _disambiguate_ticket_record(rec, roster_by_name):
     return None   # 同店同码/多码命中多人 → 无法区分
 
 
+def _customer_market(hit, rec, roster_by_name):
+    """顾客单归属市场（2026-12-06 用户拍板：统一按主档市场）。
+
+    - 有消歧后的主档记录 → 用主档归属市场；
+    - 无消歧但主档该姓名只有 1 人 → 用该人市场；
+    - 同名多人无法消歧 → 用票面小票市场兜底（不猜）。
+    小票市场本身是历史事实，不改写库里数据。
+    """
+    src = hit
+    if src is None:
+        sibs = roster_by_name.get((rec.get("顾问") or "").strip(), [])
+        pids = set(r.get("人员ID") for r in sibs if r.get("人员ID"))
+        pool = pids or set(range(len(sibs)))
+        if len(pool) == 1 and sibs:
+            src = sibs[0]
+    mk = (src.get("市场") or "").strip() if src else ""
+    return mk or (rec.get("市场") or "").strip()
+
+
 def _ticket_advisor_resigned(name, market, status_by_name, status_by_name_market):
     """判断小票顾问是否已离职。
 
@@ -616,7 +635,8 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None,
                               "同市场同名无法区分（P码%s/门店%s均指向多人）" %
                               (rec.get("顾问编码") or "空", rec.get("门店编码") or "空")))
                 consultant = (rec["顾问"] or "").strip()
-                cvm = _display_market(rec["市场"], dept_by_name.get(consultant, ""))
+                cvm = _display_market(_customer_market(hit, rec, roster_by_name),
+                                      dept_by_name.get(consultant, ""))
                 health, reason = merge_health(flags)
                 results.append(_build_row(o, order_no, consultant, cvm, "顾客",
                                           health, reason, 0))
@@ -634,7 +654,8 @@ def _run_jfqjg(cur, range_arg, roster, ticket, override, status_by_name=None,
                 flags.append((HEALTH_PHONE_DIRTY, "手机号脏"))
             health, reason = merge_health(flags)
             consultant = (rec["顾问"] or "").strip()
-            cvm = _display_market(rec["市场"], dept_by_name.get(consultant, ""))
+            cvm = _display_market(_customer_market(hit, rec, roster_by_name),
+                                  dept_by_name.get(consultant, ""))
             results.append(_build_row(o, order_no, rec["顾问"], cvm, "顾客",
                                       health, reason, 0))
             stats["顾客"] += 1
