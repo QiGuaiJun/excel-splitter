@@ -210,6 +210,29 @@ class TestMergeHealth:
     def test_empty_defaults_to_self_unique(self):
         assert merge_health([]) == (HEALTH_SELF_UNIQUE, "自购唯一命中")
 
+    def test_user_redefined_scores(self):
+        """用户 m09752 重新定义的完整原因→分值（精确覆盖最低分机制）。"""
+        # 单条件
+        assert merge_health([(100, "顾客小票唯一命中")])[0] == 85
+        assert merge_health([(85, "收货人手机号兜底")])[0] == 90
+        assert merge_health([(80, "多顾问最近一单")])[0] == 70
+        assert merge_health([(60, "无法归属")])[0] == 0
+        # 组合：顾问离职(60)+自购唯一(100) 按最低分本应60，但用户定义为65
+        h, r = merge_health([(HEALTH_SELF_UNIQUE, "自购唯一命中"),
+                             (HEALTH_RESIGNED, "顾问离职")])
+        assert h == 65
+        assert "顾问离职" in r and "自购唯一命中" in r
+        # 组合顺序无关
+        h2, _ = merge_health([(HEALTH_RESIGNED, "顾问离职"),
+                              (HEALTH_SELF_UNIQUE, "自购唯一命中")])
+        assert h2 == 65
+
+    def test_undefined_combo_still_uses_min(self):
+        """用户没定义的组合仍走最低分机制（带证据的花名册冲突）。"""
+        h, _ = merge_health([(HEALTH_ROSTER_CONFLICT, "花名册冲突（证据X）"),
+                             (HEALTH_RESIGNED, "顾问离职")])
+        assert h == HEALTH_RESIGNED
+
 
 class TestConflictReasonPassthrough:
     """用户 m03519：异常订单必须能说清"因为什么冲突"，不能只有四个字。"""

@@ -131,32 +131,54 @@ def parse_range(month):
     return f"{m}-01 00:00:00", next_month_start(m), m
 
 
-# 健康值档位（b12 / m00549 用户定死）
+# 健康值档位（b12 / m00549 定义；m09752 用户重新定义分值）
 HEALTH_MANUAL = 100          # 人工干预
-HEALTH_SELF_UNIQUE = 100     # 自购手机号唯一命中
-HEALTH_CUSTOMER_UNIQUE = 100 # 顾客小票唯一命中
-HEALTH_RECEIVER_FALLBACK = 85 # 收货人手机号兜底
-HEALTH_MULTI_RECENT = 80     # 多顾问最近一单消歧
-HEALTH_CODE_AMBIGUOUS = 80   # 同市场同名：P码+门店码都相同，无法区分（用户 m08858「两个真人保留」）
-HEALTH_ROSTER_CONFLICT = 70  # 花名册冲突（异常）
-HEALTH_PHONE_DIRTY = 65      # 手机号脏（异常）
-HEALTH_RESIGNED = 60         # 顾问离职无接手（异常）
-HEALTH_UNMATCHED = 60        # 无法归属（异常）
-HEALTH_THRESHOLD = 70        # ≤70 标异常
+HEALTH_SELF_UNIQUE = 100     # 自购手机号唯一命中（未改）
+HEALTH_CUSTOMER_UNIQUE = 85  # 顾客小票唯一命中：100 → 85（用户 m09752）
+HEALTH_RECEIVER_FALLBACK = 90 # 收货人手机号兜底：85 → 90（用户 m09752，比顾客唯一还高）
+HEALTH_MULTI_RECENT = 70     # 多顾问最近一单：80 → 70（用户 m09752，降为异常线）
+HEALTH_CODE_AMBIGUOUS = 80   # 同市场同名无法区分（用户 m08858，未改）
+HEALTH_ROSTER_CONFLICT = 70  # 花名册冲突（异常，未改）
+HEALTH_PHONE_DIRTY = 65      # 手机号脏（异常，未改）
+HEALTH_RESIGNED = 60         # 顾问离职无接手（异常，未改）
+HEALTH_UNMATCHED = 0         # 无法归属：60 → 0（用户 m09752「完全无效」）
+HEALTH_THRESHOLD = 70        # ≤70 标异常（用户 m09752 确认保持）
+
+# 用户 m09752 在《健康值原因-重新定义.xlsx》①表填的「完整原因 → 新分值」，
+# 作为**精确定义优先**；表里没列出的组合仍走原来的「取最低原子分」机制。
+# 为什么需要它：用户给「顾问离职+自购唯一命中」定 65 分，高于离职原子 60 分，
+# 单纯取最低算不出 65，所以完整原因的定义要能覆盖最低分机制。
+_HEALTH_COMBO_DEFS = {
+    "自购唯一命中": 100,
+    "顾客小票唯一命中": 85,
+    "收货人手机号兜底": 90,
+    "多顾问最近一单": 70,
+    "无法归属": 0,
+    "顾问离职+自购唯一命中": 65,
+    "顾问离职+顾客小票唯一命中": 60,
+    "顾问离职+收货人手机号兜底": 60,
+}
+# key 用排序后的原因串，保证「A+B」与「B+A」都能命中，不受 flag 顺序影响
+HEALTH_COMBO_SCORES = {
+    "+".join(sorted(k.split("+"))): v for k, v in _HEALTH_COMBO_DEFS.items()
+}
 
 
 def merge_health(flags):
     """把多个已成立的降级条件合并成 (健康值, 原因)。
 
-    flags 是 [(分数, 原因文字), ...]。规则（用户 m00549 + 本次问题2修复）：
-    - 多个条件同时成立时取**最低分**（最严重的一档），不是先命中先算；
-    - 原因**全部保留**并用 `+` 连接，让用户看到完整冲突原因
-      （用户原话：「提醒的时候还要加上冲突的原因」）。
+    flags 是 [(分数, 原因文字), ...]。
+    - 若完整原因串命中用户 m09752 的精确定义 → 用定义分值（覆盖最低分机制）；
+    - 否则取最低原子分（最严重档），原因全部保留用 `+` 连接（m00549）。
     """
     if not flags:
         return HEALTH_SELF_UNIQUE, "自购唯一命中"
     ordered = sorted(flags, key=lambda x: x[0])
-    return ordered[0][0], "+".join(label for _, label in ordered)
+    reason = "+".join(label for _, label in ordered)
+    key = "+".join(sorted(reason.split("+")))
+    if key in HEALTH_COMBO_SCORES:
+        return HEALTH_COMBO_SCORES[key], reason
+    return ordered[0][0], reason
 
 
 # ---------------------------------------------------------------------------
