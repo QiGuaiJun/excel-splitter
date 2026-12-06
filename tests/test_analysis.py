@@ -233,6 +233,18 @@ class TestMergeHealth:
                              (HEALTH_RESIGNED, "顾问离职")])
         assert h == HEALTH_RESIGNED
 
+    def test_all_self_purchase_combos_are_65(self):
+        """用户 m09821：所有含自购的多条件组合统一 65（含带证据的冲突）。"""
+        for other in [(HEALTH_ROSTER_CONFLICT, "花名册冲突（证据X）"),
+                      (HEALTH_PHONE_DIRTY, "手机号脏")]:
+            h, r = merge_health([(HEALTH_SELF_UNIQUE, "自购唯一命中"), other])
+            assert h == 65, (other, h, r)
+            assert "自购唯一命中" in r
+
+    def test_pure_self_purchase_still_100(self):
+        """单条件自购不受推广规则影响。"""
+        assert merge_health([(HEALTH_SELF_UNIQUE, "自购唯一命中")])[0] == 100
+
 
 class TestConflictReasonPassthrough:
     """用户 m03519：异常订单必须能说清"因为什么冲突"，不能只有四个字。"""
@@ -244,7 +256,8 @@ class TestConflictReasonPassthrough:
             (HEALTH_ROSTER_CONFLICT, "花名册冲突（%s）" % detail),
             (HEALTH_SELF_UNIQUE, "自购唯一命中"),
         ])
-        assert health == HEALTH_ROSTER_CONFLICT
+        # 含自购的组合按用户 m09821 推广规则统一 65（不再是冲突原子70）
+        assert health == 65
         assert detail in reason
 
     def test_resigned_wins_but_detail_still_kept(self):

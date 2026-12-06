@@ -164,20 +164,34 @@ HEALTH_COMBO_SCORES = {
 }
 
 
+def _atomic_reason(label):
+    """原因文字 → 原子名（去掉「花名册冲突（证据）」括号里的证据部分）。"""
+    s = (label or "").strip()
+    p = s.find("（")
+    return s[:p].strip() if p > 0 else s
+
+
 def merge_health(flags):
     """把多个已成立的降级条件合并成 (健康值, 原因)。
 
     flags 是 [(分数, 原因文字), ...]。
-    - 若完整原因串命中用户 m09752 的精确定义 → 用定义分值（覆盖最低分机制）；
-    - 否则取最低原子分（最严重档），原因全部保留用 `+` 连接（m00549）。
+    - 若完整原因串命中用户 m09752/m09821 的精确定义 → 用定义分值（覆盖最低分机制）；
+    - 未列组合：用户 m09821 推广规则「所有含自购的多条件组合统一=65」；
+      （纯「自购唯一命中」单条件仍=100）
+    - 其余取最低原子分（最严重档），原因全部保留用 `+` 连接（m00549）。
     """
     if not flags:
         return HEALTH_SELF_UNIQUE, "自购唯一命中"
     ordered = sorted(flags, key=lambda x: x[0])
     reason = "+".join(label for _, label in ordered)
-    key = "+".join(sorted(reason.split("+")))
+    atoms = [_atomic_reason(label) for _, label in ordered]
+    # 精确定义命中（key 用排序原子名，兼容带证据的原因文字与顺序差异）
+    key = "+".join(sorted(atoms))
     if key in HEALTH_COMBO_SCORES:
         return HEALTH_COMBO_SCORES[key], reason
+    # 推广规则：含「自购唯一命中」的多条件组合统一 65（用户 m09821）
+    if len(atoms) > 1 and "自购唯一命中" in atoms:
+        return 65, reason
     return ordered[0][0], reason
 
 
