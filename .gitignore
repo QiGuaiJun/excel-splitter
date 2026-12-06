@@ -15,7 +15,9 @@ tmp/*
 
 # ---- 运行 / 测试临时输出 ----
 _*/
+runtime/
 *.log
+*.log.err
 test_sum*.xlsx
 test_sum_out*/
 prototypes/
