@@ -84,3 +84,18 @@ class TestBuildDeliverables:
         assert len(out["上海市场"]["明细"]) == 2
         assert len(out[NO_MARKET]["明细"]) == 1
         assert out["上海市场"]["汇总"][-1]["订单数"] == "2"
+
+    def test_detail_sorted_by_advisor_attr_goods(self):
+        """用户 m09607：明细按 健康顾问→购买属性→商品名称 升序。"""
+        rows = [
+            _row(健康顾问="张三", 购买属性="顾客", 商品名称="B品", 订单号="E1"),
+            _row(健康顾问="李四", 购买属性="自购", 商品名称="A品", 订单号="E2"),
+            _row(健康顾问="张三", 购买属性="顾客", 商品名称="A品", 订单号="E3"),
+            _row(健康顾问="张三", 购买属性="自购", 商品名称="A品", 订单号="E4"),
+        ]
+        out = build_deliverables(rows)
+        keys = [(d["健康顾问"], d["购买属性"], d["商品名称"])
+                for d in out["上海市场"]["明细"]]
+        assert keys == sorted(keys)
+        assert keys[0] == ("张三", "自购", "A品")
+        assert keys[-1] == ("李四", "自购", "A品")

@@ -38,6 +38,7 @@ HEAD_FONT = Font(color="FFFFFF", bold=True, size=11)
 THIN = Side(style="thin", color="D9D9D9")
 BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 TOTAL_FILL = PatternFill("solid", fgColor="FFF3E0")
+CUSTOMER_FILL = PatternFill("solid", fgColor="FFFF00")   # 顾客行标黄（用户 m09607）
 
 
 @bp.route("/delivery/browse_folder", methods=["POST"])
@@ -83,10 +84,16 @@ def _fetch_rows(task_key, month, batch):
         conn.close()
 
 
+def _disp_width(s):
+    """中文按 2 个字符宽度算，避免汇总表列宽不够、内容被遮挡（用户 m09607）。"""
+    s = str(s or "")
+    return sum(2 if ord(ch) > 127 else 1 for ch in s)
+
+
 def _autofit(ws):
     for col in ws.columns:
         letter = get_column_letter(col[0].column)
-        width = max((len(str(c.value or "")) for c in col), default=4)
+        width = max((_disp_width(c.value) for c in col), default=4)
         ws.column_dimensions[letter].width = min(max(width + 2, 8), 44)
     ws.freeze_panes = "A2"
 
@@ -102,6 +109,10 @@ def _write_one(path, data, market, suffix):
         c.border = BORDER
     for d in data["明细"]:
         ws.append([d[c] for c in DETAIL_COLS])
+        # 顾客购整行标黄（用户 m09607）
+        if str(d.get("购买属性") or "").strip() == "顾客":
+            for cell in ws[ws.max_row]:
+                cell.fill = CUSTOMER_FILL
     # 手机号列文本格式，防止科学计数法
     phone_idx = DETAIL_COLS.index("买家手机号") + 1
     for row in ws.iter_rows(min_row=2, min_col=phone_idx, max_col=phone_idx):

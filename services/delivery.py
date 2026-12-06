@@ -119,16 +119,23 @@ def build_summary(details: list) -> list:
     return rows
 
 
+def detail_sort_key(d: dict):
+    """明细排序键（用户 m09607）：按 健康顾问、购买属性、商品名称 升序。"""
+    return (str(d.get("健康顾问") or ""), str(d.get("购买属性") or ""),
+            str(d.get("商品名称") or ""))
+
+
 def build_deliverables(rows: list, suffix: str = "") -> "OrderedDict[str, dict]":
     """主入口：rows=ads结果行 list[dict] → {市场名: {明细: [...], 汇总: [...]}}。
 
     suffix 用于文件名后缀（MMDD），由 API 层拼进文件名，这里只返回数据。
+    明细按 健康顾问→购买属性→商品名称 升序（用户 m09607）。
     """
     groups = defaultdict(list)
     for r in rows:
         groups[group_market(r)].append(build_detail(r))
     out = OrderedDict()
     for mk in sorted(groups):
-        details = groups[mk]
+        details = sorted(groups[mk], key=detail_sort_key)
         out[mk] = {"明细": details, "汇总": build_summary(details)}
     return out
