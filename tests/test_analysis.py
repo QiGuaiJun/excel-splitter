@@ -14,6 +14,7 @@
 import pytest
 
 from api.analysis import (
+    OUTPUT_COLUMNS,
     HEALTH_CODE_AMBIGUOUS,
     HEALTH_CUSTOMER_UNIQUE,
     HEALTH_MANUAL,
@@ -40,6 +41,20 @@ from api.analysis import (
     parse_range,
     trim_amount,
 )
+
+
+class TestOutputColumns:
+    """下载明细总表列结构（用户 m09677：末尾加健康值/原因）。"""
+
+    def test_health_columns_present_at_end(self):
+        assert OUTPUT_COLUMNS[:10] == [
+            "健康顾问", "归属市场", "订单号", "商品名称", "订单创建时间",
+            "买家姓名", "买家手机号", "订单抵用积分数", "商品实际成交金额", "购买属性",
+        ]
+        assert OUTPUT_COLUMNS[-2:] == ["健康值", "健康值原因"]
+
+    def test_no_duplicate_columns(self):
+        assert len(OUTPUT_COLUMNS) == len(set(OUTPUT_COLUMNS))
 
 
 class TestMaskPhone:
