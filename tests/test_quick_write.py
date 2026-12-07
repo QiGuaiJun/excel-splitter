@@ -1,0 +1,32 @@
+# -*- coding: utf-8 -*-
+"""源文件写入：备份 + 更新/追加 + 失败回滚。"""
+import pytest, openpyxl, os
+from services.quick_write import backup_source, apply_changes
+
+
+def _make_src(path):
+    wb = openpyxl.Workbook(); ws = wb.active; ws.title = "新版本"
+    ws.append(["员工姓名", "手机号码", "所在部门", "归属市场", "岗位角色", "在职状态"])
+    ws.append(["张三", "13800138000", "上海市场", "上海市场", "兼职", "在职"])
+    wb.save(path)
+
+
+def test_backup_source(tmp_path):
+    src = str(tmp_path / "员工花名册.xlsx"); _make_src(src)
+    b = backup_source(src)
+    assert os.path.exists(b) and os.path.getsize(b) > 0
+
+
+def test_update_and_append(tmp_path):
+    src = str(tmp_path / "员工花名册.xlsx"); _make_src(src)
+    changes = [
+        {"action": "UPDATE", "person_id": 2, "new": {"归属市场": "杭州市场"}},
+        {"action": "NEW", "person_id": None,
+         "new": {"员工姓名": "李四", "手机号": "13900139000", "归属市场": "北京市场"}},
+    ]
+    r = apply_changes(changes, src)
+    assert r["ok"] and os.path.exists(r["backup_path"])
+    wb = openpyxl.load_workbook(src); ws = wb["新版本"]
+    assert ws.max_row == 3
+    assert ws.cell(row=2, column=4).value == "杭州市场"
+    assert ws.cell(row=3, column=1).value == "李四"
