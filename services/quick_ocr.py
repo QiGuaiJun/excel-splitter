@@ -101,6 +101,7 @@ def ocr_lines_to_records(lines):
 def recognize_image(path):
     """完整回退链路：rapidocr 读图 → 文字行 → 记录。
     延迟 import，未安装时给出明确提示（不崩在 import 阶段）。
+    每条记录附带 _ocr_lines（OCR 读到的全部原始文字行），供界面展示「识别到的所有信息」。
     """
     try:
         from rapidocr_onnxruntime import RapidOCR
@@ -110,4 +111,7 @@ def recognize_image(path):
     out = engine(path)
     rows = out[0] or []
     lines = [item[1] for item in rows if len(item) >= 2]
-    return ocr_lines_to_records(lines)
+    recs = ocr_lines_to_records(lines)
+    for r in recs:
+        r["_ocr_lines"] = lines       # 原样带上，界面「全部原始信息」展示
+    return recs

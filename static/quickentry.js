@@ -20,6 +20,9 @@
     }catch(e){ el("qeStatus").textContent = "状态检查失败：" + e.message; }
   }
 
+  // 识别返回的完整字段（顺序即展示顺序）；用户要求「展示识别到的所有信息」
+  const REC_FIELDS = ["姓名","手机号","部门","市场","岗位","在职状态","入职时间","离职时间"];
+
   async function doRecognize(){
     const f = el("qeFile").files[0];
     if(!f){ alert("请先选择文件"); return; }
@@ -29,31 +32,36 @@
       const res = await fetch("/api/quickentry/recognize",{method:"POST",body:fd}).then(r=>r.json());
       if(!res.ok){ el("qeResult").innerHTML = "❌ " + esc(res.msg||"识别失败"); return; }
       preview = res.data||[];
-      el("qeResult").textContent = "识别到 " + preview.length + " 条，请核对后确认。";
+      el("qeResult").textContent = "识别到 " + preview.length + " 条，请核对后确认（下方表格显示全部识别字段）。";
       renderTable();
     }catch(e){ el("qeResult").textContent = "识别失败：" + e.message; }
   }
 
   function renderTable(){
     const labels = {UPDATE:"更新",NEED_CHECK:"待核对",NEW:"新增",MISSING:"缺信息"};
-    if(!preview.length){ el("qeTable").innerHTML=""; el("qeConfirm").style.display="none"; return; }
+    if(!preview.length){
+      el("qeTable").innerHTML=""; el("qeConfirm").style.display="none";
+      el("qeRawWrap").style.display="none"; return;
+    }
+    // 全部识别字段列表头
     let h = '<table class="qe-table"><thead><tr>'
-          + '<th style="width:80px">状态</th><th>姓名</th><th>手机号</th>'
-          + '<th>部门</th><th>市场</th><th>岗位</th><th>状态</th><th>变更说明</th>'
-          + '</tr></thead><tbody>';
+          + '<th style="width:78px">状态</th>'
+          + REC_FIELDS.map(function(f){return '<th>'+esc(f)+'</th>';}).join("")
+          + '<th>匹配/变更说明</th></tr></thead><tbody>';
     preview.forEach(function(p,i){
       const r = p.rec||{};
       const dis = p.action==="MISSING" ? "" : "readonly";
       const changes = Object.keys(p.new||{}).map(function(k){
         const ov=(p.old||{})[k]; return k+"："+(ov==null||ov===""?"空":ov)+" → "+p.new[k];
       }).join("；") || "—";
+      const matchInfo = p.person_id ? ("匹配到花名册行 #"+p.person_id) : "未匹配到花名册（将新增）";
+      const missInfo = (p.missing&&p.missing.length) ? (" ｜ ⚠ 缺少："+p.missing.join("、")) : "";
+      const detail = matchInfo + " ｜ " + changes + missInfo;
       const ro = function(f){ return '<input value="'+esc(r[f]||"")+'" data-i="'+i+'" data-f="'+f+'" '+dis+'>'; };
       h += '<tr>'
         + '<td class="qe-'+String(p.action).toLowerCase()+'">'+labels[p.action]+'</td>'
-        + '<td>'+ro("姓名")+'</td><td>'+ro("手机号")+'</td>'
-        + '<td>'+ro("部门")+'</td><td>'+ro("市场")+'</td>'
-        + '<td>'+ro("岗位")+'</td><td>'+ro("在职状态")+'</td>'
-        + '<td class="qe-changes">'+esc(changes)+'</td></tr>';
+        + REC_FIELDS.map(function(f){return '<td>'+ro(f)+'</td>';}).join("")
+        + '<td class="qe-changes">'+esc(detail)+'</td></tr>';
     });
     h += '</tbody></table>';
     el("qeTable").innerHTML = h;
@@ -65,6 +73,20 @@
         preview[i].rec[f]=inp.value;
       });
     });
+    // 原始识别信息（逐条全部字段 + OCR 读到的全部原始文字行），供用户核对
+    const raws = preview.map(function(p,i){
+      const r = Object.assign({}, p.rec||{});
+      const lines = r._ocr_lines || [];
+      delete r._ocr_lines;
+      let s = "第 "+(i+1)+" 条（已识别字段）：\n" + JSON.stringify(r, null, 2);
+      if(lines.length){
+        s += "\n\n  OCR 读到的全部文字行（含未归类的字段，共 "+lines.length+" 行）：\n    "
+           + lines.join("\n    ");
+      }
+      return s;
+    });
+    el("qeRaw").textContent = raws.join("\n\n");
+    el("qeRawWrap").style.display = "block";
     el("qeConfirm").style.display = "inline-flex";
   }
 
