@@ -8,6 +8,19 @@ import re
 
 from services.quick_extract import normalize_record
 
+# OA 表单标签 → 字段（标签独立一行、值在下一行）
+# 注意：故意不含「发起人」「交接人」——办手续的人不是要录入的本人。
+OA_LABELS = {
+    "姓名": "姓名", "员工姓名": "姓名", "离职促销名称": "姓名", "促销员名称": "姓名",
+    "手机号码": "手机号", "手机号": "手机号", "电话": "手机号", "联系方式": "手机号",
+    "所在市场": "市场", "归属市场": "市场", "市场": "市场",
+    "促销员类型": "岗位", "岗位": "岗位", "岗位角色": "岗位",
+    "所在部门": "部门", "部门": "部门",
+    "在职状态": "在职状态", "状态": "在职状态",
+    "入职时间": "入职时间", "入职日期": "入职时间",
+    "离职时间": "离职时间", "离职日期": "离职时间",
+}
+
 FIELD_PATTERNS = [
     ("姓名", r"姓\s*名[:：]\s*([^\s，,；;]+)"),
     ("手机号", r"(?:手机(?:号|号码)?|电话|联系方式)[:：]\s*([0-9+\-]{7,20})"),
@@ -18,6 +31,30 @@ FIELD_PATTERNS = [
     ("入职时间", r"入职(?:时间|日期)?[:：]\s*([\d\-/.年月日]+)"),
     ("离职时间", r"离职(?:时间|日期)?[:：]\s*([\d\-/.年月日]+)"),
 ]
+
+
+def lines_to_pairs(lines):
+    """OA 表单：标签独立一行、值在下一行 → {字段: 值}。
+    只取 OA_LABELS 里的标签；值行需不是另一个已知标签（避免把标签当值）。
+    """
+    pairs = {}
+    lines = [(x or "").strip() for x in lines]
+    known = set(OA_LABELS.keys())
+    for i, line in enumerate(lines[:-1]):
+        field = OA_LABELS.get(line)
+        if not field:
+            continue
+        val = lines[i + 1].strip()
+        if val in known or not val:      # 下一个是标签或空 → 该字段无值
+            continue
+        # 一个截图只一个人：姓名字段取第一个有效值（避免"交接促销名称"覆盖）
+        if field in ("姓名", "手机号") and field in pairs:
+            continue
+        pairs[field] = val
+    # 有离职时间没有在职状态 → 判离职
+    if pairs.get("离职时间") and not pairs.get("在职状态"):
+        pairs["在职状态"] = "离职"
+    return pairs
 
 
 def group_ocr_lines(lines):
@@ -50,7 +87,15 @@ def parse_group(group):
 
 
 def ocr_lines_to_records(lines):
-    return [parse_group(g) for g in group_ocr_lines(lines)]
+    # ① 同行格式（姓名：张三 / 手机号：...）
+    groups = group_ocr_lines(lines)
+    if groups:
+        return [parse_group(g) for g in groups]
+    # ② OA 表单格式（标签一行、值一行）
+    pairs = lines_to_pairs(lines)
+    if pairs.get("姓名") or pairs.get("手机号"):
+        return [normalize_record(pairs)]
+    return []
 
 
 def recognize_image(path):
