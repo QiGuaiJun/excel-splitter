@@ -6,7 +6,7 @@
 import os, subprocess, sys, tempfile
 from flask import Blueprint, jsonify, request
 
-from services import ollama_client, quick_extract, quick_match, quick_write
+from services import ollama_client, quick_extract, quick_match, quick_ocr, quick_write
 
 bp = Blueprint("quickentry", __name__)
 SOURCE = r"D:\工作\森宇\资源文件\人员花名册\员工花名册.xlsx"
@@ -36,9 +36,18 @@ def build_preview(recs, idx):
 def status():
     ok, err = ollama_client.health()
     models = ollama_client.list_models()
+    model_ready = any(ollama_client.VISION_MODEL in m for m in models)
+    # OCR 回退是否可用（视觉模型拉不下来时用）
+    try:
+        import rapidocr_onnxruntime  # noqa: F401
+        ocr_ready = True
+    except ImportError:
+        ocr_ready = False
     return jsonify({"ok": True, "data": {
         "ollama": ok, "error": err, "models": models,
-        "model_ready": any(ollama_client.VISION_MODEL in m for m in models),
+        "model_ready": model_ready,
+        "ocr_ready": ocr_ready,
+        "image_mode": "vision" if model_ready else ("ocr" if ocr_ready else "none"),
     }})
 
 
@@ -56,8 +65,13 @@ def recognize():
         if ext in (".xlsx", ".xls", ".csv"):
             recs = quick_extract.extract_from_table(path)
         else:
-            raw = ollama_client.recognize_image(path)
-            recs = [quick_extract.normalize_record(x) for x in raw]
+            # 图片：优先视觉模型；模型不可用则回退本地 OCR（rapidocr + 正则）
+            models = ollama_client.list_models()
+            if any(ollama_client.VISION_MODEL in m for m in models):
+                raw = ollama_client.recognize_image(path)
+                recs = [quick_extract.normalize_record(x) for x in raw]
+            else:
+                recs = quick_ocr.recognize_image(path)
     except Exception as e:
         return jsonify({"ok": False, "msg": str(e)[:300]}), 500
     finally:

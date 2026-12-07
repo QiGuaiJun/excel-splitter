@@ -10,9 +10,12 @@
     try{
       const res = await fetch("/api/quickentry/status").then(r=>r.json());
       const d = res.data||{};
+      var modeText = d.image_mode==="vision" ? "视觉模型" :
+                     (d.image_mode==="ocr" ? "本地OCR（可用）" : "不可用");
       el("qeStatus").innerHTML =
-        "Ollama: " + (d.ollama?"✅":"❌") +
-        " ｜ 视觉模型: " + (d.model_ready?"✅ 就绪":"❌ 未拉取（先用表格上传，或执行 ollama pull qwen2.5vl:7b）") +
+        "图片识别: " + modeText +
+        " ｜ 视觉模型: " + (d.model_ready?"✅":"未装") +
+        " ｜ 本地OCR: " + (d.ocr_ready?"✅":"❌") +
         (d.error?(" ｜ "+esc(d.error)):"");
     }catch(e){ el("qeStatus").textContent = "状态检查失败：" + e.message; }
   }
