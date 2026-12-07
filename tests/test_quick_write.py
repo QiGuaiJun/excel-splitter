@@ -32,6 +32,24 @@ def test_update_and_append(tmp_path):
     assert ws.cell(row=3, column=1).value == "李四"
 
 
+def test_new_short_keys_map_to_headers(tmp_path):
+    """NEW 记录用识别短名(姓名/手机号/部门/岗位) 时必须正确写入 xlsx 表头，不能整行空。"""
+    src = str(tmp_path / "员工花名册.xlsx"); _make_src(src)
+    changes = [{"action": "NEW", "person_id": None,
+                "new": {"姓名": "黄馨漪", "手机号": "17774071577",
+                        "部门": "行政人事部", "岗位": "综合管培生", "在职状态": "在职"}}]
+    r = apply_changes(changes, src)
+    assert r["ok"], r["error"]
+    wb = openpyxl.load_workbook(src); ws = wb["新版本"]
+    hdr = [c.value for c in ws[1]]
+    row = {h: ws.cell(row=3, column=i + 1).value for i, h in enumerate(hdr)}
+    assert row["员工姓名"] == "黄馨漪"
+    assert row["手机号码"] == "17774071577"
+    assert row["所在部门"] == "行政人事部"
+    assert row["岗位角色"] == "综合管培生"
+    assert row["在职状态"] == "在职"
+
+
 def test_lock_file_detected(tmp_path):
     """~$ 锁文件存在时 is_locked=True，且 apply_changes 拒绝写入并给明确提示。"""
     src = str(tmp_path / "员工花名册.xlsx"); _make_src(src)

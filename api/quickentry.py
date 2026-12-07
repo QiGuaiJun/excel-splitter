@@ -89,7 +89,9 @@ def confirm():
     if r["ok"]:
         try:
             p = subprocess.run([PY, GOVERN, "--write"], capture_output=True, text=True,
-                               timeout=600, cwd=r"D:\ProjectDevelopment\excel-splitter")
+                               encoding="utf-8", errors="replace",
+                               timeout=600, cwd=r"D:\ProjectDevelopment\excel-splitter",
+                               env={**os.environ, "PYTHONIOENCODING": "utf-8"})
             gov = "ok" if p.returncode == 0 else "fail: " + (p.stderr or "")[-300:]
         except Exception as e:
             gov = "fail: " + str(e)[:200]

@@ -8,6 +8,21 @@ import openpyxl
 
 BACKUP_DIR = r"D:\ProjectDevelopment\excel-splitter\tmp\quickentry_backups"
 
+# 识别字段(短名) → 花名册 xlsx 表头(长名)。NEW 行必须按此映射写，否则整行空。
+FIELD_TO_HEADER = {
+    "姓名": "员工姓名", "手机号": "手机号码", "部门": "所在部门",
+    "市场": "归属市场", "岗位": "岗位角色", "在职状态": "在职状态",
+    "入职时间": "入职时间", "离职时间": "离职时间",
+}
+
+
+def map_to_headers(vals):
+    """把识别记录（短名 key）转成 xlsx 表头 key；长名 key 原样保留。"""
+    out = {}
+    for k, v in (vals or {}).items():
+        out[FIELD_TO_HEADER.get(k, k)] = v
+    return out
+
 
 def is_locked(source_path):
     """检测源文件是否被 Excel 独占（有 ~$ 锁文件，或无法独占打开）。"""
@@ -54,11 +69,17 @@ def apply_changes(changes, source_path):
             action = ch.get("action")
             if action in ("UPDATE", "NEED_CHECK") and ch.get("person_id"):
                 row = int(ch["person_id"])
-                for field, val in (ch.get("new") or {}).items():
+                for field, val in map_to_headers(ch.get("new") or {}).items():
                     if field in col:
                         ws.cell(row=row, column=col[field], value=val)
             elif action == "NEW":
-                vals = ch.get("new") or {}
+                # 兼容两种输入：前端已给长名(员工姓名/手机号码) → 直接用；
+                # 只给短名(姓名/手机号) → map_to_headers 转成表头名。
+                vals = map_to_headers(ch.get("new") or {})
+                vals.update(map_to_headers({
+                    k: ch.get(k) for k in ("员工姓名", "手机号", "姓名")
+                    if ch.get(k)
+                }))
                 ws.append([vals.get(h, "") for h in hdr])
         wb.save(source_path)
         return {"ok": True, "backup_path": backup, "error": ""}
