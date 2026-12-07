@@ -16,3 +16,15 @@ def test_build_preview_statuses():
     }
     out = build_preview(recs, idx)
     assert out[0]["action"] == "UPDATE" and out[1]["action"] == "MISSING"
+
+
+def test_mark_governance_done_exists_and_safe(monkeypatch):
+    """治理成功后回写同步状态的函数存在且异常安全（DB 不可用时返回 -1，不抛）。"""
+    from api.quickentry import mark_governance_done
+    # 不真的连库：monkeypatch pymysql.connect 抛异常，应返回 -1 而非抛
+    import api.quickentry as qe
+    import pymysql
+    def boom(*a, **kw):
+        raise RuntimeError("no db")
+    monkeypatch.setattr(pymysql, "connect", boom)
+    assert mark_governance_done() == -1
