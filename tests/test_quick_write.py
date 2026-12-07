@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """源文件写入：备份 + 更新/追加 + 失败回滚。"""
 import pytest, openpyxl, os
-from services.quick_write import backup_source, apply_changes
+from services.quick_write import backup_source, apply_changes, is_locked
 
 
 def _make_src(path):
@@ -30,3 +30,21 @@ def test_update_and_append(tmp_path):
     assert ws.max_row == 3
     assert ws.cell(row=2, column=4).value == "杭州市场"
     assert ws.cell(row=3, column=1).value == "李四"
+
+
+def test_lock_file_detected(tmp_path):
+    """~$ 锁文件存在时 is_locked=True，且 apply_changes 拒绝写入并给明确提示。"""
+    src = str(tmp_path / "员工花名册.xlsx"); _make_src(src)
+    lock = str(tmp_path / "~$员工花名册.xlsx")
+    with open(lock, "w") as f:
+        f.write("")
+    assert is_locked(src) is True
+    r = apply_changes([{"action": "NEW", "new": {"员工姓名": "X", "手机号": "13800138000"}}], src)
+    assert r["ok"] is False
+    assert "Excel" in r["error"] and "关闭" in r["error"]
+    assert r["backup_path"] == ""   # 未写、未备份
+
+
+def test_not_locked_when_no_lockfile(tmp_path):
+    src = str(tmp_path / "员工花名册.xlsx"); _make_src(src)
+    assert is_locked(src) is False
