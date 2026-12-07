@@ -1,0 +1,54 @@
+# -*- coding: utf-8 -*-
+"""字段提取与规范化：图片走 Ollama，表格直接按列读。
+必填=姓名+手机号；手机号必须 11 位且 1 开头，否则标 missing。
+"""
+import re
+import pandas as pd
+
+PHONE_RE = re.compile(r"^1\d{10}$")
+FIELDS = ["姓名", "手机号", "部门", "市场", "岗位", "在职状态", "入职时间", "离职时间"]
+COL_ALIASES = {
+    "名字": "姓名", "员工姓名": "姓名", "name": "姓名",
+    "电话": "手机号", "联系方式": "手机号", "手机号码": "手机号", "phone": "手机号",
+    "所属部门": "部门", "所在部门": "部门", "dept": "部门",
+    "归属市场": "市场", "market": "市场",
+    "角色": "岗位", "岗位角色": "岗位",
+    "状态": "在职状态", "status": "在职状态",
+    "入职日期": "入职时间", "离职日期": "离职时间",
+}
+
+
+def _clean(v):
+    if v is None:
+        return ""
+    s = str(v).strip().replace("\t", "").replace("\n", "")
+    return "" if s.lower() in ("nan", "none", "nat") else s
+
+
+def normalize_record(raw):
+    out = {k: _clean(raw.get(k, "")) for k in FIELDS}
+    out["姓名"] = out["姓名"].replace(" ", "")
+    out["手机号"] = out["手机号"].replace(" ", "")
+    missing = []
+    if not out["姓名"]:
+        missing.append("姓名")
+    if not PHONE_RE.match(out["手机号"]):
+        missing.append("手机号")
+    out["missing"] = missing
+    return out
+
+
+def extract_from_table(path):
+    if path.lower().endswith(".csv"):
+        df = pd.read_csv(path, dtype=str)
+    else:
+        df = pd.read_excel(path, dtype=str)
+    records = []
+    for row in df.to_dict("records"):
+        mapped = {}
+        for k, v in row.items():
+            key = COL_ALIASES.get(str(k).strip(), str(k).strip())
+            if key in FIELDS:
+                mapped[key] = v
+        records.append(normalize_record(mapped))
+    return records
