@@ -47,6 +47,48 @@ _SHORT_TO_HEADER = {
     # "入职时间"/"离职时间" 故意不映射：只认人事表，见上方说明
 }
 
+# 市场归一：花名册只有「所在部门」列没有「归属市场」列，治理脚本从「所在部门」算市场。
+# OA 入职/离职截图常常只有市场、没有部门 → 需把归一后的标准市场名写进「所在部门」，
+# 否则治理 norm_dept() 认不出会误判成「职能部门」。
+def _load_market_map():
+    try:
+        import json
+        cfg = json.load(open(r"D:\ProjectDevelopment\excel-splitter\configs\市场映射-扩展.json",
+                             encoding="utf-8"))
+        return cfg.get("部门映射", cfg)
+    except Exception:
+        return {}
+
+
+_MARKET_MAP = _load_market_map()
+
+
+def normalize_market(value):
+    """截图市场名 → 标准市场名（与治理脚本 norm_dept 口径一致）。认不出则原样返回。"""
+    v = str(value or "").strip()
+    if not v:
+        return ""
+    if v in _MARKET_MAP:
+        return _MARKET_MAP[v]
+    # 裸名try加「部」后缀（杭州郊县商务商超 → 杭州郊县商务商超部）
+    if (v + "部") in _MARKET_MAP:
+        return _MARKET_MAP[v + "部"]
+    # 长路径按 / 切段倒序找
+    for seg in reversed([s.strip() for s in v.split("/") if s.strip()]):
+        if seg in _MARKET_MAP:
+            return _MARKET_MAP[seg]
+        if (seg + "部") in _MARKET_MAP:
+            return _MARKET_MAP[seg + "部"]
+    return v
+
+
+def _fill_dept_from_market(rec):
+    """部门为空但抓到市场时，把归一后的标准市场名填进「部门」→ 落到花名册「所在部门」。"""
+    if not str(rec.get("部门") or "").strip() and str(rec.get("市场") or "").strip():
+        rec = dict(rec)
+        rec["部门"] = normalize_market(rec["市场"])
+    return rec
+
 
 def paths():
     """从统一配置解析 (待录入目录, 已完成目录, 员工花名册.xlsx)。"""
@@ -126,6 +168,7 @@ def _roster_rows(source):
 
 def build_change(rec, idx):
     """按手机号+姓名去重，产出写库变更。返回 (change or None, error)。"""
+    rec = _fill_dept_from_market(rec)   # 部门空但有市场 → 归一后填入所在部门
     missing = rec.get("missing", [])
     if "姓名" in missing or "手机号" in missing:
         return None, "必填字段缺失：%s" % "、".join(missing)

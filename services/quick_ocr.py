@@ -12,12 +12,15 @@ from services.quick_extract import normalize_record
 # 注意：故意不含「发起人」「交接人」——办手续的人不是要录入的本人。
 OA_LABELS = {
     "姓名": "姓名", "员工姓名": "姓名", "离职促销名称": "姓名", "促销员名称": "姓名",
+    # 健康顾问入职确认流程：标签叫「促销员姓名/促销员手机号」（"申请人"是办手续的人，故意不收）
+    "促销员姓名": "姓名",
     "手机号码": "手机号", "手机号": "手机号", "电话": "手机号", "联系方式": "手机号",
+    "促销员手机号": "手机号",
     "所在市场": "市场", "归属市场": "市场", "市场": "市场",
     "促销员类型": "岗位", "岗位": "岗位", "岗位角色": "岗位", "职位": "岗位",
     "所在部门": "部门", "部门": "部门",
     "在职状态": "在职状态", "状态": "在职状态",
-    "入职时间": "入职时间", "入职日期": "入职时间",
+    "入职时间": "入职时间", "入职日期": "入职时间", "上岗日期": "入职时间",
     "离职时间": "离职时间", "离职日期": "离职时间",
 }
 
@@ -40,6 +43,22 @@ _PATH_SEPS = "-－—/\\"
 
 def _has_sep(s):
     return any(c in s for c in _PATH_SEPS)
+
+
+# 入职确认流程截图里，市场值（如「杭州郊县商务商超」）没有独立标签，夹在时间行后面。
+# 只在「市场」字段完全没抓到时才用这个 fallback，抓含市场关键词、且明显不是表头/地址的行。
+_MARKET_KW = re.compile(r"商超|OTC|销售部|市场|超市|大区|事业部")
+_MARKET_EXCLUDE = re.compile(r"名称|编码|类型|编号|地址|总部|类型")
+
+
+def _market_candidate(lines, known):
+    for ln in lines:
+        s = (ln or "").strip()
+        if not s or s in known or len(s) > 20:
+            continue
+        if _MARKET_KW.search(s) and not _MARKET_EXCLUDE.search(s):
+            return s
+    return ""
 
 
 def lines_to_pairs(lines):
@@ -72,9 +91,17 @@ def lines_to_pairs(lines):
                 parts.append(nxt)
             val = "".join(parts)
         pairs[field] = val
+    # 市场没抓到时：从无标签行里找市场名（入职流程截图的市场值没有独立标签）
+    if not pairs.get("市场"):
+        cand = _market_candidate(lines, known)
+        if cand:
+            pairs["市场"] = cand
     # 有离职时间没有在职状态 → 判离职
     if pairs.get("离职时间") and not pairs.get("在职状态"):
         pairs["在职状态"] = "离职"
+    # 入职流程（有上岗日期/入职时间、无离职）→ 视为在职
+    if not pairs.get("在职状态") and (pairs.get("入职时间") or pairs.get("上岗日期")):
+        pairs["在职状态"] = "在职"
     return pairs
 
 

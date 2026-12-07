@@ -65,6 +65,16 @@ def test_build_change_missing_required():
     assert ch is None and "姓名" in err
 
 
+def test_normalize_market_and_fill_dept():
+    """市场无独立标签时归一后填入所在部门（花名册无归属市场列）。"""
+    assert auto_ingest.normalize_market("杭州郊县商务商超") == "杭州郊区商务商超"
+    assert auto_ingest.normalize_market("杭州郊县商务商超部") == "杭州郊区商务商超"
+    rec = {"姓名": "胡利红", "部门": "", "市场": "杭州郊县商务商超"}
+    filled = auto_ingest._fill_dept_from_market(rec)
+    assert filled["部门"] == "杭州郊区商务商超"
+    assert rec["部门"] == "", "不应改动原记录"
+
+
 def test_dept_label_strips_illegal_chars():
     assert auto_ingest._dept_label({"部门": "综合管培生部"}) == "综合管培生部"
     assert auto_ingest._dept_label({"市场": "宁波OTC部"}) == "宁波OTC部"
