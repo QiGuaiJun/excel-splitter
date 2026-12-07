@@ -5,11 +5,19 @@
 .qe-status{padding:11px 14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:20px;font-size:13px;color:var(--sub);box-shadow:var(--shadow)}
 .qe-upload{display:flex;gap:12px;align-items:center;margin-bottom:22px}
 .qe-upload input[type=file]{flex:1;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;font-size:13px;color:var(--ink)}
-.qe-table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:12px;overflow:hidden;font-size:13px;box-shadow:var(--shadow);margin-bottom:18px}
-.qe-table th{background:var(--bg);color:var(--sub);text-align:left;padding:11px 12px;font-weight:500;white-space:nowrap}
-.qe-table td{padding:9px 12px;border-top:1px solid var(--line);vertical-align:middle}
-.qe-table input{border:1px solid var(--line);border-radius:7px;padding:6px 8px;width:100%;font:inherit;font-size:12px;color:var(--ink);background:var(--panel)}
+.qe-table-scroll{width:100%;overflow-x:auto;border-radius:12px;box-shadow:var(--shadow);margin-bottom:18px}
+.qe-table{border-collapse:collapse;background:var(--panel);font-size:13px;min-width:1180px;width:100%;table-layout:fixed}
+.qe-table th{background:var(--bg);color:var(--sub);text-align:left;padding:11px 10px;font-weight:500;white-space:nowrap;border-bottom:1px solid var(--line)}
+.qe-table td{padding:8px 10px;border-top:1px solid var(--line);vertical-align:middle;word-break:break-word;line-height:1.5}
+.qe-table th:nth-child(n+3):nth-child(-n+10),.qe-table td:nth-child(n+3):nth-child(-n+10){width:112px}
+.qe-table input{border:1px solid var(--line);border-radius:7px;padding:7px 8px;width:100%;font:inherit;font-size:12px;color:var(--ink);background:var(--panel);box-sizing:border-box}
 .qe-table input[readonly]{background:transparent;border-color:transparent;color:var(--sub)}
+.qe-rowtag{font-size:11px;font-weight:600;white-space:nowrap;text-align:center;border-radius:6px;padding:3px 0}
+.qe-rowtag-old{background:var(--bg);color:var(--faint)}
+.qe-rowtag-new{background:rgba(10,132,255,.1);color:var(--blue)}
+.qe-orig{color:var(--sub);background:#fbfbfd}
+.qe-empty{color:var(--faint);font-style:italic}
+.qe-row-new td{background:rgba(10,132,255,.03)}
 .qe-update{color:var(--ok);font-weight:600}
 .qe-need_check{color:var(--gold);font-weight:600}
 .qe-new{color:var(--blue);font-weight:600}

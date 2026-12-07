@@ -22,6 +22,13 @@
 
   // 识别返回的完整字段（顺序即展示顺序）；用户要求「展示识别到的所有信息」
   const REC_FIELDS = ["姓名","手机号","部门","市场","岗位","在职状态","入职时间","离职时间"];
+  // 识别字段(短名) → 花名册原值字段(长名)，用于取「原始」行
+  const OLD_KEY = {"姓名":"员工姓名","手机号":"手机号","部门":"所在部门","市场":"归属市场",
+                   "岗位":"岗位角色","在职状态":"在职状态","入职时间":"入职时间","离职时间":"离职时间"};
+  function oldVal(old, f){
+    const v = old[OLD_KEY[f]] !== undefined ? old[OLD_KEY[f]] : old[f];
+    return v == null ? "" : String(v);
+  }
 
   async function doRecognize(){
     const f = el("qeFile").files[0];
@@ -43,27 +50,41 @@
       el("qeTable").innerHTML=""; el("qeConfirm").style.display="none";
       el("qeRawWrap").style.display="none"; return;
     }
-    // 全部识别字段列表头
-    let h = '<table class="qe-table"><thead><tr>'
-          + '<th style="width:78px">状态</th>'
+    // 每条记录两行：原始记录（花名册现值）/ 新识别记录（可编辑），上下对比
+    let h = '<div class="qe-table-scroll"><table class="qe-table"><thead><tr>'
+          + '<th style="width:72px">状态</th>'
+          + '<th style="width:66px">行</th>'
           + REC_FIELDS.map(function(f){return '<th>'+esc(f)+'</th>';}).join("")
-          + '<th>匹配/变更说明</th></tr></thead><tbody>';
+          + '<th style="min-width:220px">匹配/变更说明</th></tr></thead><tbody>';
     preview.forEach(function(p,i){
       const r = p.rec||{};
+      const old = p.old||{};
+      const hasOld = !!p.person_id;
       const dis = p.action==="MISSING" ? "" : "readonly";
       const changes = Object.keys(p.new||{}).map(function(k){
-        const ov=(p.old||{})[k]; return k+"："+(ov==null||ov===""?"空":ov)+" → "+p.new[k];
+        const ov=old[k]; return k+"："+(ov==null||ov===""?"空":ov)+" → "+p.new[k];
       }).join("；") || "—";
       const matchInfo = p.person_id ? ("匹配到花名册行 #"+p.person_id) : "未匹配到花名册（将新增）";
       const missInfo = (p.missing&&p.missing.length) ? (" ｜ ⚠ 缺少："+p.missing.join("、")) : "";
       const detail = matchInfo + " ｜ " + changes + missInfo;
+      // 行1：原始记录（只读）
+      const origCells = REC_FIELDS.map(function(f){
+        var v = hasOld ? oldVal(old,f) : "";
+        return '<td class="qe-orig">'+(v===""? '<span class="qe-empty">空</span>' : esc(v))+'</td>';
+      }).join("");
+      // 行2：新识别记录（可编辑）
       const ro = function(f){ return '<input value="'+esc(r[f]||"")+'" data-i="'+i+'" data-f="'+f+'" '+dis+'>'; };
-      h += '<tr>'
-        + '<td class="qe-'+String(p.action).toLowerCase()+'">'+labels[p.action]+'</td>'
-        + REC_FIELDS.map(function(f){return '<td>'+ro(f)+'</td>';}).join("")
-        + '<td class="qe-changes">'+esc(detail)+'</td></tr>';
+      const newCells = REC_FIELDS.map(function(f){return '<td>'+ro(f)+'</td>';}).join("");
+      h += '<tr class="qe-row-group">'
+        + '<td rowspan="2" class="qe-'+String(p.action).toLowerCase()+'">'+labels[p.action]+'</td>'
+        + '<td class="qe-rowtag qe-rowtag-old">原始</td>'
+        + origCells
+        + '<td class="qe-changes" rowspan="2">'+esc(detail)+'</td></tr>'
+        + '<tr class="qe-row-new">'
+        + '<td class="qe-rowtag qe-rowtag-new">新识别</td>'
+        + newCells + '</tr>';
     });
-    h += '</tbody></table>';
+    h += '</tbody></table></div>';
     el("qeTable").innerHTML = h;
     // 允许编辑识别结果（缺信息必须补全）
     el("qeTable").querySelectorAll("input[data-i]").forEach(function(inp){
