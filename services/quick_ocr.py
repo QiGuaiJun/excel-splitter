@@ -14,7 +14,7 @@ OA_LABELS = {
     "姓名": "姓名", "员工姓名": "姓名", "离职促销名称": "姓名", "促销员名称": "姓名",
     "手机号码": "手机号", "手机号": "手机号", "电话": "手机号", "联系方式": "手机号",
     "所在市场": "市场", "归属市场": "市场", "市场": "市场",
-    "促销员类型": "岗位", "岗位": "岗位", "岗位角色": "岗位",
+    "促销员类型": "岗位", "岗位": "岗位", "岗位角色": "岗位", "职位": "岗位",
     "所在部门": "部门", "部门": "部门",
     "在职状态": "在职状态", "状态": "在职状态",
     "入职时间": "入职时间", "入职日期": "入职时间",
@@ -33,9 +33,19 @@ FIELD_PATTERNS = [
 ]
 
 
+# 这些字段的值可能跨多行（如长部门路径），需累积到下一个标签为止
+MULTILINE_FIELDS = {"部门", "市场", "岗位"}
+_PATH_SEPS = "-－—/\\"
+
+
+def _has_sep(s):
+    return any(c in s for c in _PATH_SEPS)
+
+
 def lines_to_pairs(lines):
     """OA 表单：标签独立一行、值在下一行 → {字段: 值}。
     只取 OA_LABELS 里的标签；值行需不是另一个已知标签（避免把标签当值）。
+    部门/市场/岗位等长路径字段会累积连续多行（到下一个标签为止）。
     """
     pairs = {}
     lines = [(x or "").strip() for x in lines]
@@ -50,6 +60,17 @@ def lines_to_pairs(lines):
         # 一个截图只一个人：姓名字段取第一个有效值（避免"交接促销名称"覆盖）
         if field in ("姓名", "手机号") and field in pairs:
             continue
+        if field in MULTILINE_FIELDS:
+            # 累积连续行到下一个已知标签/空行为止；只吞「含路径分隔符」的续行，
+            # 避免把下面无标签的说明文字误并进岗位（如 OA 截图里的终端名称）。
+            parts = [val]
+            for nxt in lines[i + 2:]:
+                if not nxt or nxt in known:
+                    break
+                if not (_has_sep(parts[-1]) or _has_sep(nxt)):
+                    break
+                parts.append(nxt)
+            val = "".join(parts)
         pairs[field] = val
     # 有离职时间没有在职状态 → 判离职
     if pairs.get("离职时间") and not pairs.get("在职状态"):

@@ -28,7 +28,15 @@ def _clean(v):
 def normalize_record(raw):
     out = {k: _clean(raw.get(k, "")) for k in FIELDS}
     out["姓名"] = out["姓名"].replace(" ", "")
-    out["手机号"] = out["手机号"].replace(" ", "")
+    # 手机号：去 +86 国家码与分隔符（+86-17774071577 → 17774071577）
+    ph = re.sub(r"^\+?86[\s\-]*", "", out["手机号"])
+    out["手机号"] = ph.replace(" ", "").replace("-", "")
+    # 部门：企业/组织长路径取最后一段（浙江森山生物科技有限公司-事业中心-综合管培生部 → 综合管培生部）
+    d = out["部门"]
+    for sep in ("-", "－", "—", "/", "\\"):
+        if sep in d:
+            d = d.split(sep)[-1].strip()
+    out["部门"] = d
     missing = []
     if not out["姓名"]:
         missing.append("姓名")

@@ -80,3 +80,30 @@ def test_ocr_lines_to_records_missing_phone():
     recs = ocr_lines_to_records(lines)
     assert len(recs) == 1
     assert "手机号" in recs[0]["missing"]
+
+
+# 用户 12-07 上传的「员工档案」截图：部门跨多行长路径、职位标签、+86 手机号
+EMP_LINES = [
+    "企业/组织", "森宇控股集团有限公司", "姓名", "黄馨漪",
+    "部门", "浙江森山生物科技有限公司-事业", "中心-综合管培生部",
+    "职位", "综合管培生", "手机号", "+86-17774071577", "员工档案", "查看详情",
+]
+
+
+def test_employee_archive_multiline_dept_and_country_code():
+    recs = ocr_lines_to_records(EMP_LINES)
+    assert len(recs) == 1
+    r = recs[0]
+    assert r["姓名"] == "黄馨漪"
+    assert r["部门"] == "综合管培生部"      # 长路径取最后一段
+    assert r["岗位"] == "综合管培生"        # 职位 → 岗位
+    assert r["手机号"] == "17774071577"     # 去 +86-
+    assert r["missing"] == []
+
+
+def test_oa_form_not_poisoned_by_multiline():
+    """OA 截图不能被多行累积误伤：终端编号等无分隔符说明不得并入岗位。"""
+    recs = ocr_lines_to_records(OA_LINES)
+    r = recs[0]
+    assert r["岗位"] == "专职"
+    assert r["姓名"] == "杨群飞"
