@@ -49,6 +49,8 @@
                   initFn: null, initName: "AN_init",     showStepNav: false },
     exceptions: { title: "异常工作台", navId: "navExceptions",
                   initFn: null, initName: "EX_init",     showStepNav: false },
+    quickentry: { title: "快速录入", navId: "navQuickentry",
+                  initFn: null, initName: "QE_init",     showStepNav: false },
   };
 
   window.goModule = function(mod){

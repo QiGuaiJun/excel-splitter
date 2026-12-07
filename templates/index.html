@@ -203,6 +203,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
 <link rel="stylesheet" href="/static/analysis.css">
 <link rel="stylesheet" href="/static/analysis-progress.css">
 <link rel="stylesheet" href="/static/exceptions.css">
+<link rel="stylesheet" href="/static/quickentry.css">
 </head>
 <body>
 <div class="app">
@@ -226,6 +227,9 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
         </div>
         <div class="nav-item" id="navExceptions" onclick="goModule('exceptions')">
           <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 4l9 16H3L12 4z" stroke="#9fc0b9" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v4" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="17" r=".9" fill="#9fc0b9"/></svg></span><span class="nav-label">异常工作台</span>
+        </div>
+        <div class="nav-item" id="navQuickentry" onclick="goModule('quickentry')">
+          <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round"/></svg></span><span class="nav-label">快速录入</span>
         </div>
       </div>
       <div class="nav-section">
@@ -481,6 +485,20 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
             <input id="exNewConsultant" placeholder="改成哪个健康顾问？" style="flex:1;padding:9px 12px;border:1px solid var(--line);border-radius:9px;font-size:13px">
             <button class="ex-btn" onclick="EX_doOverride()">保存并重新计分</button>
           </div>
+        </div>
+      </section>
+      <!-- 快速录入：上传截图/表格 → 识别 → 逐条核对 → 入库 -->
+      <section class="panel" data-module="quickentry">
+        <div class="qe-wrap">
+          <div class="qe-head"><h2>快速录入</h2><p>上传 OA/钉钉截图或表格，自动识别人员信息并核对入库</p></div>
+          <div id="qeStatus" class="qe-status"></div>
+          <div class="qe-upload">
+            <input type="file" id="qeFile" accept=".png,.jpg,.jpeg,.xlsx,.xls,.csv">
+            <button id="qeRecognize" class="btn btn-primary" type="button">识别</button>
+          </div>
+          <div id="qeTable"></div>
+          <button id="qeConfirm" class="btn btn-primary" type="button" style="display:none">确认入库</button>
+          <div id="qeResult"></div>
         </div>
       </section>
     </div>
@@ -1314,5 +1332,6 @@ renderNav();goStep(1);
 <script src="/static/logs.js"></script>
 <script src="/static/analysis.js"></script>
 <script src="/static/exceptions.js"></script>
+<script src="/static/quickentry.js"></script>
 </body>
 </html>
