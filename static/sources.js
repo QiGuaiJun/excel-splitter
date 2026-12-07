@@ -39,8 +39,12 @@
   // 注意：initName 用字符串惰性解析 —— 本文件先于 clean.js / calc.js / logs.js 加载，
   // 直接写 typeof CL_init === "function" 会在加载期恒为 false，导致模块永不初始化。
   const MODULES = {
-    sources:    { title: "数据采集", navId: "navSources",
+    sources:    { title: "数据采集 · 数据源状态", navId: "navSources",
                   initFn: () => loadWarehouseSources(), initName: null, showStepNav: false },
+    quickentry: { title: "数据采集 · 快速录入", navId: "navSources",
+                  initFn: null, initName: "QE_init",     showStepNav: false },
+    audit:      { title: "数据采集 · 变更记录", navId: "navSources",
+                  initFn: null, initName: "AU_init",     showStepNav: false },
     distribute: { title: "数据分发", navId: "navDistribute",
                   initFn: null, initName: null, showStepNav: true  },
     logs:       { title: "运行历史", navId: "navLogs",
@@ -49,9 +53,13 @@
                   initFn: null, initName: "AN_init",     showStepNav: false },
     exceptions: { title: "异常工作台", navId: "navExceptions",
                   initFn: null, initName: "EX_init",     showStepNav: false },
-    quickentry: { title: "快速录入", navId: "navQuickentry",
-                  initFn: null, initName: "QE_init",     showStepNav: false },
   };
+  // 数据采集子菜单（数据源状态 / 快速录入 / 变更记录）
+  const COLLECT_SUB = [
+    {mod:"sources",    t:"数据源状态"},
+    {mod:"quickentry", t:"快速录入"},
+    {mod:"audit",      t:"变更记录"},
+  ];
 
   window.goModule = function(mod){
     if(typeof currentModule !== "undefined") currentModule = mod;
@@ -87,9 +95,41 @@
     if(cfg && cfg.navId){
       $(cfg.navId)?.classList.add("active");
     }
+    // 数据采集子菜单：进入其任一子页时展开并高亮
+    if(["sources","quickentry","audit"].indexOf(mod) >= 0){
+      const sub = $("collectSubSteps"), arrow = $("collectArrow"), item = $("navSources");
+      if(sub && sub.classList.contains("collapsed")){
+        sub.classList.remove("collapsed"); item?.classList.remove("collapsed");
+        if(arrow) arrow.textContent = "▾";
+      }
+      renderCollectSub();
+    }
     if(typeof updateIntro === "function") updateIntro();
   };
   window.goSources = function(){ goModule("sources"); };
+
+  /* 数据采集子菜单渲染 + 展开/折叠 */
+  function renderCollectSub(){
+    const sub = $("collectSubSteps");
+    if(!sub) return;
+    sub.innerHTML = COLLECT_SUB.map(s =>
+      `<div class="sub-step ${currentModule===s.mod?'active':''}" data-collect="${s.mod}"><span class="t">${s.t}</span></div>`
+    ).join("");
+    sub.querySelectorAll("[data-collect]").forEach(el=>{
+      el.onclick = ()=>goModule(el.dataset.collect);
+    });
+  }
+  window.toggleCollect = function(){
+    const sub = $("collectSubSteps"), arrow = $("collectArrow"), item = $("navSources");
+    if(!sub) return;
+    if(sub.classList.contains("collapsed")){
+      sub.classList.remove("collapsed"); item.classList.remove("collapsed");
+      if(arrow) arrow.textContent = "▾";
+    } else {
+      sub.classList.add("collapsed"); item.classList.add("collapsed");
+      if(arrow) arrow.textContent = "▸";
+    }
+  };
 
   /* 分发模块展开/折叠 */
   window.toggleDistribute = function(){
@@ -1051,6 +1091,7 @@
     }
     document.querySelectorAll(".modal-mask").forEach(m=>m.addEventListener("click", closeModalOnMask));
     initDragDrop();
+    renderCollectSub();
   }
 
   if(document.readyState === "loading"){

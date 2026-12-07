@@ -204,6 +204,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
 <link rel="stylesheet" href="/static/analysis-progress.css">
 <link rel="stylesheet" href="/static/exceptions.css">
 <link rel="stylesheet" href="/static/quickentry.css">
+<link rel="stylesheet" href="/static/roster_audit.css">
 </head>
 <body>
 <div class="app">
@@ -215,9 +216,10 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
     <nav class="nav" id="nav">
       <div class="nav-section">
         <div class="nav-title">数据与分析</div>
-        <div class="nav-item" id="navSources" onclick="goModule('sources')">
-          <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 4v10m0 0l-3.5-3.5M12 14l3.5-3.5" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 18h14" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round"/></svg></span><span class="nav-label">数据采集</span>
+        <div class="nav-item has-sub" id="navSources" onclick="toggleCollect()">
+          <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 4v10m0 0l-3.5-3.5M12 14l3.5-3.5" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 18h14" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round"/></svg></span><span class="nav-label">数据采集</span><span class="nav-arrow" id="collectArrow">▾</span>
         </div>
+        <div class="sub-steps" id="collectSubSteps"></div>
         <div class="nav-item has-sub" id="navDistribute" onclick="toggleDistribute()">
           <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 20V8m0 0l-3.5 3.5M12 8l3.5 3.5" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 4h14" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round"/></svg></span><span class="nav-label">数据分发</span><span class="nav-arrow" id="distArrow">▾</span>
         </div>
@@ -227,9 +229,6 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
         </div>
         <div class="nav-item" id="navExceptions" onclick="goModule('exceptions')">
           <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 4l9 16H3L12 4z" stroke="#9fc0b9" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v4" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="17" r=".9" fill="#9fc0b9"/></svg></span><span class="nav-label">异常工作台</span>
-        </div>
-        <div class="nav-item" id="navQuickentry" onclick="goModule('quickentry')">
-          <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="#9fc0b9" stroke-width="1.8" stroke-linecap="round"/></svg></span><span class="nav-label">快速录入</span>
         </div>
       </div>
       <div class="nav-section">
@@ -504,6 +503,32 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
           <button id="qeConfirm" class="btn btn-primary" type="button" style="display:none">确认入库</button>
           <div id="qeResult"></div>
         </div>
+        <div class="qe-link" style="padding:0 22px 22px"><a href="#" onclick="goModule('audit');return false">查看花名册变更记录 →</a></div>
+      </section>
+      <!-- 变更记录：批次列表 + 字段明细 + 个人轨迹 + 导出 -->
+      <section class="panel" data-module="audit">
+        <div class="audit-wrap">
+          <div class="qe-head"><h2>花名册变更记录</h2><p>谁、什么时候、把哪个字段从什么改成了什么——可追溯到每一次录入和治理</p></div>
+          <div class="audit-summary" id="auditSummary"></div>
+          <div class="audit-toolbar">
+            <input type="text" id="auditKw" placeholder="搜姓名/手机号，看这个人所有改动" onkeydown="if(event.key==='Enter')AU_personTrack()">
+            <button class="btn btn-ghost" type="button" onclick="AU_personTrack()">个人轨迹</button>
+            <select id="auditSource" onchange="AU_load()"><option value="">全部来源</option></select>
+            <select id="auditResult" onchange="AU_load()"><option value="">全部结果</option><option value="成功">成功</option><option value="失败">失败</option></select>
+            <button class="btn btn-ghost" type="button" onclick="AU_reset()">清除筛选</button>
+            <button class="btn btn-primary" type="button" onclick="AU_export()">导出 Excel</button>
+          </div>
+          <div class="audit-cols">
+            <div class="audit-batches">
+              <h3>操作批次 <span class="audit-hint">点一批看明细</span></h3>
+              <div id="auditBatchList"></div>
+            </div>
+            <div class="audit-details">
+              <h3>字段明细 <span class="audit-hint" id="auditDetailHint">全部改动</span></h3>
+              <div id="auditChangeList"></div>
+            </div>
+          </div>
+        </div>
       </section>
     </div>
 
@@ -543,7 +568,7 @@ function renderNav(){
     sub.querySelectorAll(".sub-step").forEach(el=>el.onclick=()=>goStep(+el.dataset.go));
   }
   document.querySelectorAll(".nav-item").forEach(el=>el.classList.remove("active"));
-  if(currentModule==='sources')$("navSources")&&$("navSources").classList.add("active");
+  if(['sources','quickentry','audit'].includes(currentModule))$("navSources")&&$("navSources").classList.add("active");
   if(currentModule==='distribute')$("navDistribute")&&$("navDistribute").classList.add("active");
   if(currentModule==='analysis')$("navAnalysis")&&$("navAnalysis").classList.add("active");
   if(currentModule==='exceptions')$("navExceptions")&&$("navExceptions").classList.add("active");
@@ -1337,5 +1362,6 @@ renderNav();goStep(1);
 <script src="/static/analysis.js"></script>
 <script src="/static/exceptions.js"></script>
 <script src="/static/quickentry.js"></script>
+<script src="/static/roster_audit.js"></script>
 </body>
 </html>

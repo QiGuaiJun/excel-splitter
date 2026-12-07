@@ -27,6 +27,7 @@ from api.delivery import bp as delivery_bp
 from api.distribute import bp as distribute_bp  # noqa: F401
 from api.logs import bp as logs_bp
 from api.quickentry import bp as quickentry_bp
+from api.roster_audit import bp as roster_audit_bp
 from api.sources import bp as sources_bp
 from api.warehouse import bp as warehouse_bp
 
@@ -42,6 +43,7 @@ app.register_blueprint(analysis_bp, url_prefix="/api")
 app.register_blueprint(delivery_bp, url_prefix="/api")
 app.register_blueprint(warehouse_bp, url_prefix="/api")
 app.register_blueprint(quickentry_bp, url_prefix="/api")
+app.register_blueprint(roster_audit_bp, url_prefix="/api")
 
 app.config["MAX_CONTENT_LENGTH"] = 512 * 1024 * 1024  # 最大 512MB
 

@@ -135,12 +135,14 @@ def build_change(rec, idx):
     if pid is not None:
         # 同人：只更新截图里有、且与主档不一致的字段（不动姓名/手机号）
         person = idx["persons"].get(pid, {})
-        new = {}
+        new, old = {}, {}
         for short, header in _SHORT_TO_HEADER.items():
             v = rec.get(short, "").strip()
-            if v and v != str(person.get(header) or "").strip():
+            ov = str(person.get(header) or "").strip()
+            if v and v != ov:
                 new[header] = v
-        return {"action": "UPDATE", "person_id": pid, "new": new,
+                old[header] = ov
+        return {"action": "UPDATE", "person_id": pid, "new": new, "old": old,
                 "label": name or str(person.get("员工姓名") or "").strip(),
                 "identical": not new}, None
     # 手机号没命中 → 新人（姓名重名也可能同名人，由治理规则兜底）
@@ -182,6 +184,53 @@ def _recognize(path):
     rec = recs[0]
     out = quick_extract.normalize_record(rec)
     return out, None
+
+
+def _audit_quick_records(records, voucher_note=""):
+    """把本轮快速录入的结果写进统一变更追踪（批次+明细）。
+
+    records: list of dict(name, phone, action, new, old, result, fail_reason, voucher)
+    """
+    try:
+        from services import roster_audit as ra
+        bid = ra.start_batch(ra.SRC_QUICK, voucher=voucher_note)
+        ok = fail = 0
+        for rec in records:
+            result = rec.get("result", ra.R_OK)
+            if result == ra.R_OK:
+                ok += 1
+            else:
+                fail += 1
+            action = rec.get("action", "")
+            if action == "NEW":
+                ctype, old, new = ra.CT_ADD, "", "新增人员"
+            elif action == "UPDATE":
+                # 每个变化字段记一条
+                newd = rec.get("new") or {}
+                oldd = rec.get("old") or {}
+                if not newd:
+                    ra.add_change(bid, rec.get("name", ""), rec.get("phone", ""),
+                                  "整人", "", "无变化（跳过）", ra.CT_MOD, result,
+                                  rec.get("fail_reason", ""),
+                                  source=ra.SRC_QUICK, voucher=rec.get("voucher", ""))
+                    continue
+                for field, nv in newd.items():
+                    ra.add_change(bid, rec.get("name", ""), rec.get("phone", ""),
+                                  field, oldd.get(field, ""), nv, ra.CT_MOD, result,
+                                  rec.get("fail_reason", ""),
+                                  source=ra.SRC_QUICK, voucher=rec.get("voucher", ""))
+                continue
+            else:
+                ctype, old, new = ra.CT_MOD, rec.get("old", ""), rec.get("new", "")
+            ra.add_change(bid, rec.get("name", ""), rec.get("phone", ""),
+                          rec.get("field", "整人"), old, new, ctype, result,
+                          rec.get("fail_reason", ""),
+                          source=ra.SRC_QUICK, voucher=rec.get("voucher", ""))
+        status = ra.ST_OK if fail == 0 else (ra.ST_PART if ok else ra.ST_FAIL)
+        ra.end_batch(bid, status=status, total=ok + fail, ok=ok, fail=fail)
+        return bid
+    except Exception:
+        return None
 
 
 def _run_governance():
@@ -246,6 +295,7 @@ def tick():
 
     # 新文件：识别 + 去重
     plans = []   # (fn, fp, rec, change, label)
+    audit_records = []  # 统一变更追踪（成功+失败都记）
     for fn in files:
         fp = _fingerprint(os.path.join(pending, fn))
         prev = state.get(fn, {})
@@ -257,6 +307,9 @@ def tick():
             _log(pending, "识别失败 %s: %s" % (fn, err))
             state[fn] = {"status": "failed", "fp": fp, "error": err,
                          "time": datetime.datetime.now().isoformat()}
+            audit_records.append({"name": "", "phone": "", "action": "",
+                                  "result": "失败", "fail_reason": "识别失败: " + err,
+                                  "voucher": fn})
             result["failed"] += 1
             continue
         idx_state = load_state(pending)
@@ -265,6 +318,10 @@ def tick():
             _log(pending, "去重失败 %s: %s" % (fn, err))
             state[fn] = {"status": "failed", "fp": fp, "error": err,
                          "time": datetime.datetime.now().isoformat()}
+            audit_records.append({"name": (rec.get("姓名") or "").strip(),
+                                  "phone": (rec.get("手机号") or "").strip(),
+                                  "action": "", "result": "失败",
+                                  "fail_reason": "去重失败: " + err, "voucher": fn})
             result["failed"] += 1
             continue
         plans.append((fn, fp, rec, change))
@@ -273,6 +330,9 @@ def tick():
                      "time": datetime.datetime.now().isoformat()}
 
     if not plans:
+        # 有失败（识别/去重）也要留痕
+        if audit_records:
+            _audit_quick_records(audit_records, voucher_note="识别/去重阶段")
         save_state(pending, state)
         return result
 
@@ -287,11 +347,27 @@ def tick():
             for fn, fp, rec, change in plans:
                 state[fn] = {"status": "failed", "fp": fp, "error": err,
                              "time": datetime.datetime.now().isoformat()}
+                audit_records.append({"name": (rec.get("姓名") or "").strip(),
+                                      "phone": (rec.get("手机号") or "").strip(),
+                                      "action": change.get("action", ""),
+                                      "result": "失败", "fail_reason": "写库失败: " + err,
+                                      "voucher": fn})
                 result["failed"] += 1
+            _audit_quick_records(audit_records, voucher_note=r["backup_path"])
             save_state(pending, state)
             return result
         result["written"] = len(changes)
         _log(pending, "写库成功 %d 条（备份 %s）" % (len(changes), r["backup_path"]))
+        # 成功的每条 + 无变化跳过的每条都记明细
+        for fn, fp, rec, change in plans:
+            audit_records.append({
+                "name": change.get("label") or (rec.get("姓名") or "").strip(),
+                "phone": (rec.get("手机号") or "").strip(),
+                "action": change.get("action", ""),
+                "new": change.get("new", {}), "old": change.get("old", {}),
+                "result": "成功" if change.get("identical") else "成功",
+                "voucher": fn,
+            })
 
     # 标记 written 相位（下次 tick 若治理失败从这里续，不重复写库）
     for fn, fp, rec, change in plans:
@@ -305,9 +381,17 @@ def tick():
     if not ok:
         for fn, fp, rec, change in plans:
             state[fn]["error"] = msg
+            audit_records.append({"name": change.get("label") or (rec.get("姓名") or "").strip(),
+                                  "phone": (rec.get("手机号") or "").strip(),
+                                  "action": change.get("action", ""),
+                                  "result": "失败", "fail_reason": "治理失败: " + msg,
+                                  "voucher": fn})
         result["failed"] += len(plans)
+        _audit_quick_records(audit_records, voucher_note="治理失败")
         save_state(pending, state)
         return result
+    # 全流程成功：一次性写全部明细（含识别/去重阶段的失败、成功记录）
+    _audit_quick_records(audit_records, voucher_note="自动录入完成")
 
     # 改名移动到『已完成』
     for fn, fp, rec, change in plans:

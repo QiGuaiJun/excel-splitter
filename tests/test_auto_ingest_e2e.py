@@ -42,6 +42,9 @@ def test_e2e_pipeline(tmp_path, monkeypatch):
     gov = []
     monkeypatch.setattr(auto_ingest, "_run_governance",
                         lambda: gov.append(1) or (True, "治理成功(test)"))
+    # 变更追踪打桩（不写真实审计库）
+    monkeypatch.setattr(auto_ingest, "_audit_quick_records",
+                        lambda recs, voucher_note="": None)
 
     # 放入一张真实截图（黄馨漪）
     shutil.copy2(REAL_SHOT, pending / "3.png")

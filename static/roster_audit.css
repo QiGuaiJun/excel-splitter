@@ -1,0 +1,43 @@
+/* 花名册变更记录 · 苹果风（沿用 index.html 的 CSS 变量） */
+.audit-wrap{padding:28px 32px;max-width:1400px}
+.audit-summary{display:flex;gap:14px;margin-bottom:20px;flex-wrap:wrap}
+.au-stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 20px;box-shadow:var(--shadow);min-width:120px;display:flex;flex-direction:column;gap:4px}
+.au-stat b{font-size:26px;color:var(--ink);font-weight:600;line-height:1}
+.au-stat span{font-size:12px;color:var(--sub)}
+.au-stat.fail b{color:var(--err)}
+.au-stat.wide{flex:1;min-width:220px;justify-content:center}
+.audit-toolbar{display:flex;gap:10px;align-items:center;margin-bottom:20px;flex-wrap:wrap}
+.audit-toolbar input[type=text]{flex:1;min-width:220px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;font-size:13px;color:var(--ink);background:var(--panel)}
+.audit-toolbar select{padding:9px 12px;border:1px solid var(--line);border-radius:9px;font-size:13px;color:var(--ink);background:var(--panel)}
+.audit-cols{display:grid;grid-template-columns:360px 1fr;gap:18px;align-items:start}
+.audit-batches,.audit-details{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:16px}
+.audit-batches h3,.audit-details h3{margin:0 0 14px;font-size:15px;color:var(--ink);font-weight:600}
+.audit-hint{font-size:11px;color:var(--faint);font-weight:400;margin-left:6px}
+.au-batch{border:1px solid var(--line);border-radius:10px;padding:11px 13px;margin-bottom:10px;cursor:pointer;transition:.15s;background:var(--panel)}
+.au-batch:hover{border-color:var(--blue);background:rgba(10,132,255,.03)}
+.au-batch.sel{border-color:var(--blue);box-shadow:0 0 0 2px rgba(10,132,255,.12)}
+.au-batch.fail{border-left:3px solid var(--err)}
+.au-batch.part{border-left:3px solid var(--gold)}
+.au-batch-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:5px}
+.au-src{font-weight:600;font-size:13px;color:var(--ink)}
+.au-status{font-size:11px;padding:2px 8px;border-radius:10px;background:rgba(52,199,89,.12);color:var(--ok)}
+.au-status.fail{background:rgba(255,59,48,.12);color:var(--err)}
+.au-status.part{background:rgba(255,159,10,.14);color:var(--gold)}
+.au-batch-meta{font-size:11px;color:var(--faint)}
+.au-batch-sum{font-size:12px;color:var(--sub);margin:5px 0;line-height:1.5}
+.au-batch-foot{display:flex;gap:12px;font-size:11px;color:var(--faint);margin-top:6px}
+.au-batch-foot .ok{color:var(--ok)}
+.au-batch-foot .bad{color:var(--err);font-weight:600}
+.au-table{border-collapse:collapse;width:100%;font-size:13px}
+.au-table th{text-align:left;padding:9px 10px;color:var(--sub);font-weight:500;border-bottom:1px solid var(--line);white-space:nowrap}
+.au-table td{padding:9px 10px;border-top:1px solid var(--line);vertical-align:top;line-height:1.5}
+.au-table tr.fail td{background:rgba(255,59,48,.04)}
+.au-t{color:var(--faint);white-space:nowrap;font-size:12px}
+.au-sub{color:var(--faint);font-size:11px;margin-top:2px}
+.au-arrow{color:var(--blue);margin:0 3px;font-weight:600}
+.au-fail-reason{color:var(--err);font-size:12px}
+.au-result{font-size:11px;padding:2px 8px;border-radius:10px;background:rgba(52,199,89,.12);color:var(--ok);white-space:nowrap}
+.au-result.fail{background:rgba(255,59,48,.12);color:var(--err)}
+.au-empty{color:var(--faint);font-style:italic;padding:30px;text-align:center;font-size:13px}
+.qe-link a{color:var(--blue);font-size:13px;text-decoration:none}
+.qe-link a:hover{text-decoration:underline}
