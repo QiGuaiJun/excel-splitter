@@ -39,6 +39,25 @@ def test_build_change_new_person():
     assert ch["new"]["岗位角色"] == "专职"
 
 
+def test_build_change_ignores_dates_hr_is_authority():
+    """用户 2026-12-07 定：入职/离职时间只认人事表，截图上的日期一律不写。"""
+    # 更新场景：即使 OCR 出了日期，也不能进 new
+    idx = {"by_phone": {"13800000001": 2},
+           "persons": {2: {"所在部门": "A"}}}
+    rec = {"姓名": "张三", "手机号": "13800000001", "部门": "B",
+           "入职时间": "2026-01-01", "离职时间": "2026-12-05", "missing": []}
+    ch, _ = auto_ingest.build_change(rec, idx)
+    assert "入职时间" not in ch["new"] and "离职时间" not in ch["new"]
+    assert ch["new"] == {"所在部门": "B"}
+
+    # 新增场景：同样不带日期
+    ch2, _ = auto_ingest.build_change(
+        {"姓名": "新人", "手机号": "139", "入职时间": "2026-01-01",
+         "离职时间": "2026-12-05", "missing": []},
+        {"by_phone": {}, "persons": {}})
+    assert "入职时间" not in ch2["new"] and "离职时间" not in ch2["new"]
+
+
 def test_build_change_missing_required():
     idx = {"by_phone": {}, "persons": {}}
     rec = {"姓名": "", "手机号": "123", "missing": ["姓名", "手机号"]}
