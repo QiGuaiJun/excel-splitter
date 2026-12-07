@@ -1,0 +1,367 @@
+# -*- coding: utf-8 -*-
+"""后台自动录入：盯『人员信息录入\\已录入』，OCR→去重→写花名册→批量治理→改名移入『已完成』。
+
+挂在 excel-splitter(18765) 的后台线程里实时扫描（几秒级）。
+设计要点（用户 2026-12-07 拍板）：
+- 无人值守：识别后直接入库，不经人工核对；OCR 准确率已用 4 张历史截图验证。
+- 去重：手机号命中现有人员→只更新截图里有且不一致的字段；完全相同→跳过仍算成功。
+- 失败留原地：任何一步失败，截图留在『已录入』不删，写日志 + 记住指纹（不重复刷日志）；
+  用户改了/换了图（指纹变）才重试。
+- 批量治理：一批全部写完后只跑一次治理（重放判断记忆，刷新主档）。
+- 命名：YYYY-MM-DD-姓名-部门原文-成功.png；重名加 (2)、(3)，绝不覆盖。
+- 两种截图都支持：员工档案（3.png）/ OA离职流程（2.png），自动判断。
+"""
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+sys.stdout.reconfigure(encoding="utf-8")
+
+CFG_PATH = r"D:\ProjectDevelopment\源目录配置.json"
+GOVERN = r"D:\ProjectDevelopment\excel-splitter\tmp\_govern_person.py"
+PY = sys.executable
+IMG_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
+SCAN_SECONDS = 5
+
+# 后台线程状态（供 status 端点读）
+STATE = {
+    "running": False, "last_tick": "", "last_result": "",
+    "processed": 0, "failed": 0, "last_error": "",
+}
+_lock = threading.Lock()
+
+# 去重时可更新的字段（不含姓名/手机号本身，避免误覆盖主档身份字段）
+UPDATE_FIELDS = ["所在部门", "归属市场", "岗位角色", "在职状态", "入职时间", "离职时间"]
+# 识别短名 → 更新字段（短名来自 normalize_record）
+_SHORT_TO_HEADER = {
+    "部门": "所在部门", "市场": "归属市场", "岗位": "岗位角色",
+    "在职状态": "在职状态", "入职时间": "入职时间", "离职时间": "离职时间",
+}
+
+
+def paths():
+    """从统一配置解析 (待录入目录, 已完成目录, 员工花名册.xlsx)。"""
+    root = r"D:\工作\森宇\资源文件\人员花名册"
+    in_sub, done_sub, main_sub = "人员信息录入", "已完成", "花名册主表"
+    pending_name = "已录入"
+    try:
+        cfg = json.load(open(CFG_PATH, encoding="utf-8"))
+        root = cfg.get("根目录", root)
+        in_sub = cfg.get("录入根目录", in_sub)
+        pending_name = cfg.get("待录入目录", pending_name)
+        done_sub = cfg.get("已完成目录", done_sub)
+        main_sub = cfg.get("主表目录", main_sub)
+    except Exception:
+        pass
+    pending = os.path.join(root, in_sub, pending_name)
+    done = os.path.join(root, in_sub, done_sub)
+    src = os.path.join(root, main_sub, "员工花名册.xlsx")
+    if not os.path.exists(src):
+        src = os.path.join(root, "员工花名册.xlsx")
+    return pending, done, src
+
+
+def _state_file(pending):
+    return os.path.join(pending, ".auto_ingest_state.json")
+
+
+def _log_file(pending):
+    return os.path.join(pending, ".auto_ingest.log")
+
+
+def _log(pending, msg):
+    line = "%s %s" % (datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), msg)
+    try:
+        with open(_log_file(pending), "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass
+    print("[auto_ingest]", line, flush=True)
+
+
+def _fingerprint(path):
+    st = os.stat(path)
+    return "%d_%d" % (st.st_size, int(st.st_mtime))
+
+
+def load_state(pending):
+    try:
+        return json.load(open(_state_file(pending), encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def save_state(pending, state):
+    try:
+        os.makedirs(pending, exist_ok=True)
+        with open(_state_file(pending), "w", encoding="utf-8") as f:
+            json.dump(state, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        _log(pending, "保存状态失败: %s" % e)
+
+
+def _roster_rows(source):
+    """读花名册 xlsx[新版本]，行号 person_id（与 quick_write 一致）。"""
+    import openpyxl
+    wb = openpyxl.load_workbook(source, read_only=True, data_only=True)
+    ws = wb["新版本"]
+    hdr = [c.value for c in ws[1]]
+    rows = []
+    for i, r in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+        d = {h: v for h, v in zip(hdr, r) if h}
+        d["id"] = i
+        rows.append(d)
+    wb.close()
+    return rows
+
+
+def build_change(rec, idx):
+    """按手机号+姓名去重，产出写库变更。返回 (change or None, error)。"""
+    missing = rec.get("missing", [])
+    if "姓名" in missing or "手机号" in missing:
+        return None, "必填字段缺失：%s" % "、".join(missing)
+    phone = rec.get("手机号", "").strip()
+    name = rec.get("姓名", "").strip()
+    pid = idx["by_phone"].get(phone)
+    if pid is not None:
+        # 同人：只更新截图里有、且与主档不一致的字段（不动姓名/手机号）
+        person = idx["persons"].get(pid, {})
+        new = {}
+        for short, header in _SHORT_TO_HEADER.items():
+            v = rec.get(short, "").strip()
+            if v and v != str(person.get(header) or "").strip():
+                new[header] = v
+        return {"action": "UPDATE", "person_id": pid, "new": new,
+                "label": name or str(person.get("员工姓名") or "").strip(),
+                "identical": not new}, None
+    # 手机号没命中 → 新人（姓名重名也可能同名人，由治理规则兜底）
+    vals = {header: rec.get(short, "").strip() for short, header in _SHORT_TO_HEADER.items()
+            if rec.get(short, "").strip()}
+    vals["员工姓名"] = name
+    vals["手机号码"] = phone
+    return {"action": "NEW", "new": vals, "label": name, "identical": False}, None
+
+
+def _dept_label(rec):
+    """文件名里的部门段：部门原文优先，OA截图取市场，兜底未知部门。"""
+    d = (rec.get("部门") or rec.get("市场") or "").strip() or "未知部门"
+    # Windows 文件名非法字符
+    return re.sub(r'[\\/:*?"<>|]', "", d)
+
+
+def _unique_dest(done, base):
+    """同名加序号 (2)(3)，绝不覆盖。"""
+    dest = os.path.join(done, base)
+    if not os.path.exists(dest):
+        return dest
+    stem, ext = os.path.splitext(base)
+    n = 2
+    while True:
+        cand = os.path.join(done, "%s(%d)%s" % (stem, n, ext))
+        if not os.path.exists(cand):
+            return cand
+        n += 1
+
+
+def _recognize(path):
+    """识别一张截图，返回 (rec, error)。两种格式自动判断。"""
+    from services import quick_ocr, quick_extract
+    recs = quick_ocr.recognize_image(path)
+    if not recs:
+        return None, "未识别到任何记录"
+    # 一条截图只应有一个人；取第一条完整的
+    rec = recs[0]
+    out = quick_extract.normalize_record(rec)
+    return out, None
+
+
+def _run_governance():
+    """跑一次治理（重放判断记忆）。返回 (ok, msg)。"""
+    try:
+        p = subprocess.run([PY, GOVERN, "--write"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=600,
+                           cwd=r"D:\ProjectDevelopment\excel-splitter",
+                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        if p.returncode == 0:
+            # 顺带把花名册/人事表的「待治理」翻成成功（避免"没刷新"错觉）
+            try:
+                from api.quickentry import mark_governance_done
+                n = mark_governance_done()
+                return True, "治理成功；同步状态更新 %d 条" % (n if n >= 0 else 0)
+            except Exception:
+                return True, "治理成功"
+        return False, "治理失败: " + (p.stderr or "")[-300:]
+    except Exception as e:
+        return False, "治理异常: " + str(e)[:300]
+
+
+def tick():
+    """单轮扫描处理。返回本轮结果 dict。"""
+    pending, done, source = paths()
+    result = {"scanned": 0, "written": 0, "moved": 0, "failed": 0, "skipped": 0}
+    if not os.path.isdir(pending):
+        return result
+    os.makedirs(done, exist_ok=True)
+    state = load_state(pending)
+    files = [f for f in sorted(os.listdir(pending))
+             if os.path.splitext(f)[1].lower() in IMG_EXT and not f.startswith("~$")]
+    result["scanned"] = len(files)
+    if not files:
+        return result
+
+    # 已写库但治理未完成的文件：先只补治理，避免重复写库
+    written_pending = [f for f in files if state.get(f, {}).get("phase") == "written"]
+    if written_pending:
+        ok, msg = _run_governance()
+        _log(pending, "补治理（%d 张已写库）: %s" % (len(written_pending), msg))
+        if ok:
+            for fn in written_pending:
+                rec = state[fn].get("rec", {})
+                label = state[fn].get("label") or rec.get("姓名") or "未知"
+                base = "%s-%s-%s-成功%s" % (
+                    datetime.date.today().isoformat(), label, _dept_label(rec),
+                    os.path.splitext(fn)[1])
+                dest = _unique_dest(done, base)
+                try:
+                    shutil.move(os.path.join(pending, fn), dest)
+                    result["moved"] += 1
+                    state.pop(fn, None)
+                except Exception as e:
+                    _log(pending, "移动失败 %s: %s" % (fn, e))
+        else:
+            for fn in written_pending:
+                state[fn]["error"] = msg
+            result["failed"] += len(written_pending)
+        save_state(pending, state)
+        return result
+
+    # 新文件：识别 + 去重
+    plans = []   # (fn, fp, rec, change, label)
+    for fn in files:
+        fp = _fingerprint(os.path.join(pending, fn))
+        prev = state.get(fn, {})
+        if prev.get("status") == "failed" and prev.get("fp") == fp:
+            result["skipped"] += 1   # 失败且未改动 → 不重试刷日志
+            continue
+        rec, err = _recognize(os.path.join(pending, fn))
+        if err:
+            _log(pending, "识别失败 %s: %s" % (fn, err))
+            state[fn] = {"status": "failed", "fp": fp, "error": err,
+                         "time": datetime.datetime.now().isoformat()}
+            result["failed"] += 1
+            continue
+        idx_state = load_state(pending)
+        change, err = build_change(rec, _build_index(source))
+        if err:
+            _log(pending, "去重失败 %s: %s" % (fn, err))
+            state[fn] = {"status": "failed", "fp": fp, "error": err,
+                         "time": datetime.datetime.now().isoformat()}
+            result["failed"] += 1
+            continue
+        plans.append((fn, fp, rec, change))
+        state[fn] = {"status": "planning", "fp": fp, "label": change["label"],
+                     "rec": {k: rec.get(k, "") for k in ("姓名", "部门", "市场")},
+                     "time": datetime.datetime.now().isoformat()}
+
+    if not plans:
+        save_state(pending, state)
+        return result
+
+    # 批量写库（一次写入、一次备份）
+    from services import quick_write
+    changes = [p[3] for p in plans if not p[3].get("identical")]
+    if changes:
+        r = quick_write.apply_changes(changes, source)
+        if not r["ok"]:
+            err = r["error"]
+            _log(pending, "写库失败: %s" % err)
+            for fn, fp, rec, change in plans:
+                state[fn] = {"status": "failed", "fp": fp, "error": err,
+                             "time": datetime.datetime.now().isoformat()}
+                result["failed"] += 1
+            save_state(pending, state)
+            return result
+        result["written"] = len(changes)
+        _log(pending, "写库成功 %d 条（备份 %s）" % (len(changes), r["backup_path"]))
+
+    # 标记 written 相位（下次 tick 若治理失败从这里续，不重复写库）
+    for fn, fp, rec, change in plans:
+        state[fn]["phase"] = "written"
+        state[fn]["status"] = "written"
+    save_state(pending, state)
+
+    # 批量治理一次
+    ok, msg = _run_governance()
+    _log(pending, "治理: %s" % msg)
+    if not ok:
+        for fn, fp, rec, change in plans:
+            state[fn]["error"] = msg
+        result["failed"] += len(plans)
+        save_state(pending, state)
+        return result
+
+    # 改名移动到『已完成』
+    for fn, fp, rec, change in plans:
+        label = change["label"] or "未知"
+        base = "%s-%s-%s-成功%s" % (
+            datetime.date.today().isoformat(), label, _dept_label(rec),
+            os.path.splitext(fn)[1])
+        dest = _unique_dest(done, base)
+        try:
+            shutil.move(os.path.join(pending, fn), dest)
+            result["moved"] += 1
+            state.pop(fn, None)
+            _log(pending, "完成 %s → %s" % (fn, os.path.basename(dest)))
+        except Exception as e:
+            _log(pending, "移动失败 %s: %s" % (fn, e))
+            state[fn]["error"] = "移动失败: %s" % e
+    save_state(pending, state)
+    return result
+
+
+def _build_index(source):
+    idx = _roster_rows(source)
+    by_phone, persons = {}, {}
+    for r in idx:
+        pid = r.get("id")
+        persons[pid] = r
+        ph = str(r.get("手机号码") or "").strip()
+        if ph:
+            by_phone[ph] = pid
+    return {"by_phone": by_phone, "persons": persons}
+
+
+def loop(stop_event=None):
+    """后台线程主循环。"""
+    STATE["running"] = True
+    _log(paths()[0], "自动录入监测已启动（每 %d 秒）" % SCAN_SECONDS)
+    while stop_event is None or not stop_event.is_set():
+        try:
+            r = tick()
+            STATE["last_tick"] = datetime.datetime.now().isoformat(timespec="seconds")
+            STATE["last_result"] = r
+            STATE["processed"] += r.get("moved", 0)
+            STATE["failed"] += r.get("failed", 0)
+        except Exception as e:
+            STATE["last_error"] = str(e)[:300]
+            try:
+                _log(paths()[0], "tick 异常: %s" % e)
+            except Exception:
+                pass
+        time.sleep(SCAN_SECONDS)
+    STATE["running"] = False
+
+
+def start():
+    """启动后台线程（daemon，随服务退出）。幂等：已启动不再重复。"""
+    if STATE["running"]:
+        return False
+    t = threading.Thread(target=loop, daemon=True, name="auto-ingest")
+    t.start()
+    return True

@@ -74,6 +74,25 @@ def mark_governance_done():
         return -1
 
 
+@bp.route("/quickentry/auto-status", methods=["GET"])
+def auto_status():
+    """后台自动录入线程状态 + 待处理/已完成文件数。"""
+    from services import auto_ingest
+    pending, done, source = auto_ingest.paths()
+    def _imgs(d):
+        try:
+            return [f for f in os.listdir(d)
+                    if os.path.splitext(f)[1].lower() in auto_ingest.IMG_EXT]
+        except Exception:
+            return []
+    return jsonify({"ok": True, "data": {
+        **auto_ingest.STATE,
+        "pending_dir": pending, "done_dir": done,
+        "pending_count": len(_imgs(pending)),
+        "done_count": len(_imgs(done)),
+    }})
+
+
 @bp.route("/quickentry/status", methods=["GET"])
 def status():
     ok, err = ollama_client.health()

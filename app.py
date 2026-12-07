@@ -157,6 +157,13 @@ if __name__ == "__main__":
     port = _find_free_port(18765)
     url = f"http://127.0.0.1:{port}"
     print(f"工作台已启动：{url}")
+    # 后台自动录入：盯『人员信息录入\\已录入』，实时 OCR→去重→写库→治理→移入『已完成』
+    try:
+        from services import auto_ingest
+        auto_ingest.start()
+        print("自动录入监测已挂载")
+    except Exception as _e:
+        print("自动录入监测启动失败：%s" % _e)
     threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     # 本机访问，不开公网
     app.run(host="127.0.0.1", port=port, debug=False)
