@@ -511,23 +511,14 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:#fafcfc}tbod
           <div class="qe-head"><h2>花名册变更记录</h2><p>谁、什么时候、把哪个字段从什么改成了什么——可追溯到每一次录入和治理</p></div>
           <div class="audit-summary" id="auditSummary"></div>
           <div class="audit-toolbar">
-            <input type="text" id="auditKw" placeholder="搜姓名/手机号，看这个人所有改动" onkeydown="if(event.key==='Enter')AU_personTrack()">
-            <button class="btn btn-ghost" type="button" onclick="AU_personTrack()">个人轨迹</button>
-            <select id="auditSource" onchange="AU_load()"><option value="">全部来源</option></select>
-            <select id="auditResult" onchange="AU_load()"><option value="">全部结果</option><option value="成功">成功</option><option value="失败">失败</option></select>
+            <input type="text" id="auditKw" placeholder="输入姓名/手机号，实时筛选卡片" oninput="AU_onSearch()">
+            <select id="auditSource" onchange="AU_onFilter()"><option value="">全部来源</option></select>
+            <select id="auditResult" onchange="AU_onFilter()"><option value="">全部结果</option><option value="成功">成功</option><option value="失败">失败</option></select>
             <button class="btn btn-ghost" type="button" onclick="AU_reset()">清除筛选</button>
             <button class="btn btn-primary" type="button" onclick="AU_export()">导出 Excel</button>
           </div>
-          <div class="audit-cols">
-            <div class="audit-batches">
-              <h3>操作批次 <span class="audit-hint">点一批看明细</span></h3>
-              <div id="auditBatchList"></div>
-            </div>
-            <div class="audit-details">
-              <h3>字段明细 <span class="audit-hint" id="auditDetailHint">全部改动</span></h3>
-              <div id="auditChangeList"></div>
-            </div>
-          </div>
+          <div class="audit-cardlist" id="auditCardList"></div>
+          <div class="au-pager" id="auditPager"></div>
         </div>
       </section>
     </div>

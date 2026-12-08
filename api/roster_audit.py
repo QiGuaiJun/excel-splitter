@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""花名册变更记录 API：批次列表 / 明细 / 个人轨迹 / 导出 Excel。"""
+"""花名册变更记录 API：批次列表 / 明细 / 个人轨迹 / 卡片流 / 导出 Excel。"""
 import io
 import os
 import datetime
@@ -11,6 +11,9 @@ from db.memberworkbench import get_mw_connection
 
 bp = Blueprint("roster_audit", __name__)
 
+_CHANGE_COLS = """变更ID,批次ID,人员ID,员工姓名,识别手机号,字段名,原值,新值,
+                  变更类型,结果,失败原因,操作人,触发来源,来源凭证,时间"""
+
 
 def _q(sql, args=()):
     c = get_mw_connection()
@@ -20,6 +23,79 @@ def _q(sql, args=()):
             return cur.fetchall()
     finally:
         c.close()
+
+
+def _mask_phone(p):
+    """138****5678；空值原样返回。"""
+    v = str(p or "").strip()
+    return v[:3] + "****" + v[-4:] if len(v) == 11 else v
+
+
+def _filtered_changes():
+    """按当前卡片页的筛选条件取字段记录（source/result/kw/date_from/date_to）。"""
+    where, args = [], []
+    src = request.args.get("source", "").strip()
+    result = request.args.get("result", "").strip()
+    kw = request.args.get("kw", "").strip()
+    if src:
+        where.append("触发来源=%s"); args.append(src)
+    if result:
+        where.append("结果=%s"); args.append(result)
+    if kw:
+        like = "%" + kw + "%"
+        where.append("(员工姓名 LIKE %s OR 识别手机号 LIKE %s)"); args += [like, like]
+    if request.args.get("date_from", "").strip():
+        where.append("时间>=%s"); args.append(request.args["date_from"].strip() + " 00:00:00")
+    if request.args.get("date_to", "").strip():
+        where.append("时间<=%s"); args.append(request.args["date_to"].strip() + " 23:59:59")
+    wsql = (" WHERE " + " AND ".join(where)) if where else ""
+    return _q("SELECT %s FROM log_roster_change %s "
+              "ORDER BY 时间 DESC,变更ID DESC LIMIT 50000" % (_CHANGE_COLS, wsql), args)
+
+
+def _group_cards(rows):
+    """按「手机号+批次」聚合成卡片；空手机号每条独立成卡（用变更ID做键）。"""
+    groups = {}
+    for r in rows:
+        phone = str(r["识别手机号"] or "").strip()
+        key = ("phone", phone, r["批次ID"]) if phone else ("row", r["变更ID"])
+        g = groups.get(key)
+        if g is None:
+            g = groups[key] = {
+                "key": "_".join(str(x) for x in key), "批次ID": r["批次ID"],
+                "员工姓名": r["员工姓名"] or "", "识别手机号": _mask_phone(phone),
+                "触发来源": r["触发来源"] or "", "操作人": r["操作人"] or "",
+                "来源凭证": r["来源凭证"] or "", "时间": r["时间"],
+                "结果": r["结果"] or "", "失败原因": "", "fields": [],
+            }
+        if r["结果"] == "失败" and not g["失败原因"]:
+            g["失败原因"] = r["失败原因"] or "失败"
+        if r["员工姓名"] and not g["员工姓名"]:
+            g["员工姓名"] = r["员工姓名"]
+        g["fields"].append({
+            "字段名": r["字段名"] or "", "原值": r["原值"] or "", "新值": r["新值"] or "",
+            "变更类型": r["变更类型"] or "", "结果": r["结果"] or "",
+        })
+    cards = sorted(groups.values(), key=lambda g: (str(g["时间"] or ""), g["key"]), reverse=True)
+    return cards
+
+
+@bp.route("/roster-audit/cards", methods=["GET"])
+def cards():
+    """卡片流：一人+一批次=一张卡片，按时间倒序分页。"""
+    try:
+        page = max(1, int(request.args.get("page", "1")))
+        size = max(1, min(200, int(request.args.get("size", "50"))))
+    except ValueError:
+        page, size = 1, 50
+    all_cards = _group_cards(_filtered_changes())
+    total = len(all_cards)
+    pages = max(1, (total + size - 1) // size)
+    page = min(page, pages)
+    return jsonify({"ok": True, "data": {
+        "total": total, "pages": pages, "page": page, "size": size,
+        "cards": all_cards[(page - 1) * size: page * size],
+    }})
 
 
 @bp.route("/roster-audit/batches", methods=["GET"])
@@ -104,9 +180,7 @@ def export():
     batches_rows = _q("""SELECT 批次ID,触发来源,开始时间,结束时间,状态,
                                 处理总数,成功数,失败数,摘要,来源凭证
                          FROM log_roster_batch ORDER BY 批次ID DESC""")
-    changes_rows = _q("""SELECT 变更ID,批次ID,人员ID,员工姓名,识别手机号,字段名,原值,新值,
-                                变更类型,结果,失败原因,操作人,触发来源,来源凭证,时间
-                         FROM log_roster_change ORDER BY 时间 DESC,变更ID DESC""")
+    changes_rows = _filtered_changes()
 
     wb = Workbook()
     hdfill = PatternFill("solid", fgColor="1D1D1F")

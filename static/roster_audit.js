@@ -1,14 +1,23 @@
 // -*- coding: utf-8 -*-
-/* 花名册变更记录页：批次列表 + 字段明细 + 个人轨迹 + 导出 */
+/* 花名册变更记录页：一人+一批次=一张卡片，时间倒序，实时筛选 + 后端分页 */
 (function(){
   "use strict";
   const $ = id => document.getElementById(id);
   const esc = s => String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-  let curBatch = null;  // 当前选中的批次ID
+  const state = { page:1, size:50, pages:1, kw:"", source:"", result:"", timer:null };
 
   async function api(path){
     const r = await fetch("/api/roster-audit/" + path);
     return r.json();
+  }
+
+  function qs(includePage){
+    const p = new URLSearchParams();
+    if(includePage){ p.set("page", state.page); p.set("size", state.size); }
+    if(state.kw) p.set("kw", state.kw);
+    if(state.source) p.set("source", state.source);
+    if(state.result) p.set("result", state.result);
+    return p.toString();
   }
 
   function renderSummary(d){
@@ -21,104 +30,90 @@
       <div class="au-stat wide"><span>${bysrc||"暂无批次"}</span></div>`;
   }
 
-  function renderBatches(rows){
-    const el = $("auditBatchList"); if(!el) return;
-    if(!rows.length){ el.innerHTML = '<div class="au-empty">暂无批次</div>'; return; }
-    el.innerHTML = rows.map(b=>{
-      const fail = b.失败数 > 0;
-      const cls = b.状态==="失败" ? "fail" : (fail ? "part" : "");
-      return `<div class="au-batch ${cls} ${curBatch===b.批次ID?'sel':''}" data-bid="${b.批次ID}">
-        <div class="au-batch-top"><span class="au-src">${esc(b.触发来源)}</span>
-          <span class="au-status ${cls}">${esc(b.状态)}</span></div>
-        <div class="au-batch-meta">${esc(b.开始时间||"")}</div>
-        <div class="au-batch-sum">${esc(b.摘要||"")}</div>
-        <div class="au-batch-foot"><span>共 ${b.处理总数}</span><span class="ok">成功 ${b.成功数}</span>
-          <span class="${fail?'bad':''}">失败 ${b.失败数}</span></div>
+  function renderField(f){
+    const oldv = f.原值||"", newv = f.新值||"", typ = f.变更类型||"";
+    let body;
+    if(typ === "新增"){
+      body = `<span class="au-sign plus">+</span> <span class="au-new">${esc(newv)}</span>`;
+    }else if(typ === "删除"){
+      body = `<span class="au-sign minus">−</span> <span class="au-new">${esc(oldv)}</span>`;
+    }else{
+      body = `<span class="au-old">${esc(oldv)}</span> <span class="au-arrow">→</span> <span class="au-new">${esc(newv)}</span>`;
+    }
+    return `<div class="au-field"><span class="au-fname">${esc(f.字段名)}</span><span class="au-fval">${body}</span></div>`;
+  }
+
+  function renderCards(cards){
+    const el = $("auditCardList"); if(!el) return;
+    if(!cards.length){ el.innerHTML = '<div class="au-empty">没有符合条件的变更记录</div>'; return; }
+    el.innerHTML = cards.map(c=>{
+      const fail = c.结果 === "失败";
+      const meta = [
+        esc((c.时间||"").slice(0,16)),
+        esc(c.触发来源||""),
+        "批次 #" + c.批次ID,
+        c.操作人 ? esc(c.操作人) : ""
+      ].filter(Boolean).map((x,i)=> i===0 ? x : `<span class="au-dot">·</span>${x}`).join("");
+      return `<div class="au-card ${fail?'fail':''}">
+        <div class="au-card-head">
+          <div class="au-card-id"><span class="au-name">${esc(c.员工姓名||"（无姓名）")}</span>
+            <span class="au-phone">${esc(c.识别手机号||"")}</span></div>
+          <span class="au-result ${fail?'fail':''}">${esc(c.结果||"")}</span>
+        </div>
+        <div class="au-card-meta">${meta}</div>
+        ${fail
+          ? `<div class="au-fail-reason">失败原因：${esc(c.失败原因||"失败")}${c.来源凭证?`（${esc(c.来源凭证)}）`:""}</div>`
+          : `<div class="au-card-fields">${(c.fields||[]).map(renderField).join("")}</div>`}
       </div>`;
     }).join("");
-    el.querySelectorAll("[data-bid]").forEach(node=>{
-      node.onclick = ()=>{
-        curBatch = +node.dataset.bid;
-        renderBatches(rows);
-        $("auditDetailHint").textContent = "批次 #" + curBatch;
-        loadChanges("batch=" + curBatch);
-      };
-    });
   }
 
-  function renderChanges(rows){
-    const el = $("auditChangeList"); if(!el) return;
-    if(!rows.length){ el.innerHTML = '<div class="au-empty">暂无明细</div>'; return; }
-    el.innerHTML = `<table class="au-table"><thead><tr>
-      <th>时间</th><th>姓名</th><th>字段</th><th>原值 → 新值</th><th>来源</th><th>结果</th>
-      </tr></thead><tbody>` + rows.map(c=>{
-      const fail = c.结果 === "失败";
-      const change = fail
-        ? `<span class="au-fail-reason">${esc(c.失败原因||"失败")}</span>`
-        : `${esc(c.原值||"")} <span class="au-arrow">→</span> ${esc(c.新值||"")}`;
-      return `<tr class="${fail?'fail':''}">
-        <td class="au-t">${esc((c.时间||"").slice(5,16))}</td>
-        <td>${esc(c.员工姓名||"")}<div class="au-sub">${esc(c.识别手机号||"")}</div></td>
-        <td>${esc(c.字段名||"")}</td>
-        <td>${change}</td>
-        <td>${esc(c.触发来源||"")}<div class="au-sub">${esc(c.操作人||"")}</div></td>
-        <td><span class="au-result ${fail?'fail':''}">${esc(c.结果)}</span></td>
-      </tr>`;
-    }).join("") + "</tbody></table>";
+  function renderPager(d){
+    const el = $("auditPager"); if(!el) return;
+    if(d.pages <= 1){ el.innerHTML = `<div class="au-pager-info">共 ${d.total} 条变更 · ${d.pages} 页</div>`; return; }
+    el.innerHTML = `
+      <button class="btn btn-ghost" type="button" onclick="AU_page(${d.page-1})" ${d.page<=1?'disabled':''}>上一页</button>
+      <span class="au-pager-info">第 ${d.page} / ${d.pages} 页 · 共 ${d.total} 条变更</span>
+      <button class="btn btn-ghost" type="button" onclick="AU_page(${d.page+1})" ${d.page>=d.pages?'disabled':''}>下一页</button>`;
   }
 
-  async function loadSummary(){
-    const j = await api("summary");
-    if(j.ok) renderSummary(j.data);
-  }
-
-  async function loadBatches(){
-    const src = $("auditSource").value;
-    const qs = src ? "?source=" + encodeURIComponent(src) : "";
-    const j = await api("batches" + qs);
-    if(j.ok) renderBatches(j.data);
-  }
-
-  async function loadChanges(qs){
-    const j = await api("changes" + (qs ? "?" + qs : ""));
-    if(j.ok) renderChanges(j.data);
-  }
-
-  window.AU_load = async function(){
-    await loadBatches();
-    const result = $("auditResult").value;
-    let qs = "";
-    if(curBatch) qs = "batch=" + curBatch;
-    if(result) qs += (qs?"&":"") + "result=" + encodeURIComponent(result);
-    $("auditDetailHint").textContent = curBatch ? ("批次 #"+curBatch) : "全部改动";
-    await loadChanges(qs);
-  };
-
-  window.AU_personTrack = async function(){
-    const kw = $("auditKw").value.trim();
-    if(!kw){ alert("请输入姓名或手机号"); return; }
-    const j = await api("person?kw=" + encodeURIComponent(kw));
+  async function AU_load(){
+    const j = await api("cards?" + qs(true));
     if(j.ok){
-      $("auditDetailHint").textContent = "「" + kw + "」的轨迹（" + j.data.length + " 条）";
-      renderChanges(j.data);
+      state.pages = j.data.pages; state.page = j.data.page;
+      renderCards(j.data.cards);
+      renderPager(j.data);
     }
-  };
+  }
 
+  window.AU_onSearch = function(){
+    clearTimeout(state.timer);
+    state.timer = setTimeout(()=>{
+      state.kw = $("auditKw").value.trim();
+      state.page = 1; AU_load();
+    }, 300);
+  };
+  window.AU_onFilter = function(){
+    state.source = $("auditSource").value;
+    state.result = $("auditResult").value;
+    state.page = 1; AU_load();
+  };
+  window.AU_page = function(n){
+    if(n < 1 || n > state.pages) return;
+    state.page = n; AU_load();
+    $("auditCardList").scrollIntoView({behavior:"smooth", block:"start"});
+  };
   window.AU_reset = function(){
-    curBatch = null;
-    $("auditSource").value = "";
-    $("auditResult").value = "";
-    $("auditKw").value = "";
-    $("auditDetailHint").textContent = "全部改动";
+    clearTimeout(state.timer);
+    state.kw = ""; state.source = ""; state.result = ""; state.page = 1;
+    $("auditKw").value = ""; $("auditSource").value = ""; $("auditResult").value = "";
     AU_load();
   };
-
   window.AU_export = function(){
-    window.location.href = "/api/roster-audit/export";
+    window.location.href = "/api/roster-audit/export?" + qs(false);
   };
 
   window.AU_init = async function(){
-    // 填充来源下拉
     const j = await api("summary");
     if(j.ok){
       renderSummary(j.data);
