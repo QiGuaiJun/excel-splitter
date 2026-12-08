@@ -124,6 +124,18 @@ def test_cards_page_clamp(client):
     assert j["data"]["page"] == j["data"]["pages"]
 
 
+def test_cards_exclude_system_auto_compare(client):
+    """系统自动对比的记录不在卡片/统计/导出中出现。"""
+    from api.roster_audit import EXCLUDE_OPERATOR
+    # 所有卡片都来自非系统自动对比记录（用 changes 端点验证操作人字段）
+    j = client.get("/api/roster-audit/changes?size=2000").get_json()
+    ops = {c["操作人"] for c in j["data"]}
+    assert EXCLUDE_OPERATOR not in ops, "changes 应排除系统自动对比"
+    # summary 的字段总数应小于全表总数（全表有 7120 条系统对比记录）
+    s = client.get("/api/roster-audit/summary").get_json()["data"]
+    assert s["changes"] < 10000, "summary 应排除系统自动对比记录"
+
+
 def test_cards_identity_from_master(client):
     """卡片顶部带主档当前的部门/岗位/状态；原始手机号不外泄。"""
     j = client.get("/api/roster-audit/cards?kw=胡利红&size=200").get_json()

@@ -15,6 +15,9 @@ bp = Blueprint("roster_audit", __name__)
 _CHANGE_COLS = """变更ID,批次ID,人员ID,员工姓名,识别手机号,字段名,原值,新值,
                   变更类型,结果,失败原因,操作人,触发来源,来源凭证,时间"""
 
+# 用户 2026-12-08：系统自动对比产生的记录不在卡片/导出中展示（不是人工操作，展示无意义）
+EXCLUDE_OPERATOR = "系统自动对比"
+
 
 def _q(sql, args=()):
     c = get_mw_connection()
@@ -47,8 +50,10 @@ def _fmt_time(t):
 
 
 def _filtered_changes():
-    """按当前卡片页的筛选条件取字段记录（source/result/kw/date_from/date_to）。"""
+    """按当前卡片页的筛选条件取字段记录（source/result/kw/date_from/date_to）。
+    固定排除「系统自动对比」产生的记录（不是人工操作，用户 2026-12-08 要求不展示）。"""
     where, args = [], []
+    where.append("(操作人 IS NULL OR 操作人<>%s)"); args.append(EXCLUDE_OPERATOR)
     src = request.args.get("source", "").strip()
     result = request.args.get("result", "").strip()
     kw = request.args.get("kw", "").strip()
@@ -171,6 +176,7 @@ def batches():
 def changes():
     """明细列表：可按批次/姓名/手机号/字段/结果/时间区间筛选。"""
     where, args = [], []
+    where.append("(操作人 IS NULL OR 操作人<>%s)"); args.append(EXCLUDE_OPERATOR)
     for param, col in (("batch", "批次ID"), ("name", "员工姓名"),
                        ("phone", "识别手机号"), ("field", "字段名"),
                        ("result", "结果"), ("source", "触发来源")):
@@ -200,8 +206,8 @@ def person_trace():
     rows = _q("""SELECT 变更ID,批次ID,员工姓名,识别手机号,字段名,原值,新值,
                         变更类型,结果,失败原因,操作人,触发来源,来源凭证,时间
                  FROM log_roster_change
-                 WHERE 员工姓名 LIKE %s OR 识别手机号 LIKE %s
-                 ORDER BY 时间 DESC,变更ID DESC LIMIT 500""", (like, like))
+                 WHERE (操作人 IS NULL OR 操作人<>%s) AND (员工姓名 LIKE %s OR 识别手机号 LIKE %s)
+                 ORDER BY 时间 DESC,变更ID DESC LIMIT 500""", (EXCLUDE_OPERATOR, like, like))
     return jsonify({"ok": True, "data": rows})
 
 
@@ -213,11 +219,16 @@ def summary():
         with c.cursor() as cur:
             cur.execute("SELECT COUNT(*) n FROM log_roster_batch")
             nb = cur.fetchone()["n"]
-            cur.execute("SELECT COUNT(*) n FROM log_roster_change")
+            cur.execute("SELECT COUNT(*) n FROM log_roster_change WHERE (操作人 IS NULL OR 操作人<>%s)",
+                        (EXCLUDE_OPERATOR,))
             nc = cur.fetchone()["n"]
-            cur.execute("SELECT COUNT(*) n FROM log_roster_change WHERE 结果='失败'")
+            cur.execute("SELECT COUNT(*) n FROM log_roster_change WHERE 结果='失败' AND (操作人 IS NULL OR 操作人<>%s)",
+                        (EXCLUDE_OPERATOR,))
             nf = cur.fetchone()["n"]
-            cur.execute("SELECT 触发来源, COUNT(*) n FROM log_roster_batch GROUP BY 触发来源 ORDER BY n DESC")
+            # 来源分布改为按可见记录统计（否则下拉里会出现只有系统对比记录的来源）
+            cur.execute("""SELECT 触发来源, COUNT(*) n FROM log_roster_change
+                           WHERE (操作人 IS NULL OR 操作人<>%s)
+                           GROUP BY 触发来源 ORDER BY n DESC""", (EXCLUDE_OPERATOR,))
             bysrc = cur.fetchall()
     finally:
         c.close()
