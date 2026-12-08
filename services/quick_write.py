@@ -52,6 +52,57 @@ def backup_source(source_path):
     return dst
 
 
+class WriteLock:
+    """跨进程独占写锁（防止多个 app.py 进程/线程同时写坏花名册 xlsx）。
+
+    Windows 用 msvcrt.locking 对锁文件加锁；持锁期间文件句柄保持打开，
+    其他进程 acquire() 会失败（返回 False）。释放时解锁并关闭句柄。
+    """
+    def __init__(self, lock_path):
+        self.lock_path = lock_path
+        self._fh = None
+        self._locked = False
+
+    def acquire(self):
+        try:
+            self._fh = open(self.lock_path, "a+b")
+            if os.name == "nt":
+                import msvcrt
+                self._fh.seek(0)
+                msvcrt.locking(self._fh.fileno(), msvcrt.LK_NBLCK, 1)
+            self._locked = True
+            return True
+        except Exception:
+            if self._fh:
+                try: self._fh.close()
+                except Exception: pass
+                self._fh = None
+            self._locked = False
+            return False
+
+    def release(self):
+        if not self._locked:
+            return
+        try:
+            if os.name == "nt":
+                import msvcrt
+                self._fh.seek(0)
+                msvcrt.locking(self._fh.fileno(), msvcrt.LK_UNLCK, 1)
+        finally:
+            try: self._fh.close()
+            except Exception: pass
+            self._fh = None
+            self._locked = False
+
+    def __enter__(self):
+        if not self.acquire():
+            raise RuntimeError("write lock busy")
+        return self
+
+    def __exit__(self, *args):
+        self.release()
+
+
 def apply_changes(changes, source_path):
     # 关口0：源文件被 Excel 锁定时直接返回明确提示，不写、不备份、不回滚
     if is_locked(source_path):
@@ -59,6 +110,20 @@ def apply_changes(changes, source_path):
         return {"ok": False, "backup_path": "",
                 "error": "源文件「%s」正被 Excel 打开（检测到 ~$ 锁文件）。"
                          "请先关闭该 Excel 窗口，再点确认入库。" % name}
+    # 关口0.5：跨进程独占写锁——防止两个 app.py 进程/线程同时读改写同一个 xlsx
+    # 造成字节交错使文件损坏（BadZipFile）。拿不到锁就明确拒绝，不写不备份。
+    lock = WriteLock(source_path + ".write.lock")
+    if not lock.acquire():
+        return {"ok": False, "backup_path": "",
+                "error": "源文件正被另一个录入进程占用写入，本次写入已拒绝以防文件损坏，"
+                         "请稍后重试。"}
+    try:
+        return _apply_changes_locked(changes, source_path)
+    finally:
+        lock.release()
+
+
+def _apply_changes_locked(changes, source_path):
     backup = backup_source(source_path)
     try:
         wb = openpyxl.load_workbook(source_path)

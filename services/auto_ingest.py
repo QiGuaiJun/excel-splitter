@@ -488,9 +488,41 @@ def loop(stop_event=None):
     STATE["running"] = False
 
 
+# 跨进程单例锁：防止两个 app.py 进程各起一个 auto_ingest 线程，
+# 同时读同一张截图、写同一个花名册/状态文件（曾导致 xlsx 字节交错损坏 BadZipFile）。
+_PROCESS_LOCK = None
+
+
+def _acquire_process_lock():
+    """进程级独占锁，持锁到进程退出。拿不到说明已有另一个进程在跑自动录入。"""
+    global _PROCESS_LOCK
+    if _PROCESS_LOCK is not None:
+        return True
+    pending, _, _ = paths()
+    lock_path = os.path.join(pending, ".auto_ingest.process.lock")
+    try:
+        os.makedirs(pending, exist_ok=True)
+        fh = open(lock_path, "a+b")
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        _PROCESS_LOCK = fh
+        return True
+    except Exception:
+        try:
+            fh.close()
+        except Exception:
+            pass
+        return False
+
+
 def start():
-    """启动后台线程（daemon，随服务退出）。幂等：已启动不再重复。"""
+    """启动后台线程（daemon，随服务退出）。跨进程幂等：只允许一个进程运行。"""
     if STATE["running"]:
+        return False
+    if not _acquire_process_lock():
+        _log(paths()[0], "跳过启动：另一个进程已在运行自动录入（跨进程单例锁被占用）")
         return False
     t = threading.Thread(target=loop, daemon=True, name="auto-ingest")
     t.start()

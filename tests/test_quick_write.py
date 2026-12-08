@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """源文件写入：备份 + 更新/追加 + 失败回滚。"""
 import pytest, openpyxl, os
-from services.quick_write import backup_source, apply_changes, is_locked
+from services.quick_write import backup_source, apply_changes, is_locked, WriteLock
 
 
 def _make_src(path):
@@ -66,3 +66,42 @@ def test_lock_file_detected(tmp_path):
 def test_not_locked_when_no_lockfile(tmp_path):
     src = str(tmp_path / "员工花名册.xlsx"); _make_src(src)
     assert is_locked(src) is False
+
+
+def test_writelock_is_cross_process_exclusive(tmp_path):
+    """跨进程写锁：一个进程持锁时，另一个进程拿不到（防并发写坏 xlsx）。"""
+    import subprocess, sys, time
+    src = str(tmp_path / "员工花名册.xlsx"); _make_src(src)
+    lock_path = str(tmp_path / "员工花名册.xlsx.write.lock")
+    lock1 = WriteLock(lock_path)
+    assert lock1.acquire() is True
+    try:
+        # 子进程尝试拿同一把锁，期望失败
+        code = (
+            "import sys; sys.path.insert(0, r'%s'); "
+            "from services.quick_write import WriteLock; "
+            "sys.exit(0 if WriteLock(r'%s').acquire() is False else 1)"
+        ) % (os.getcwd(), lock_path.replace("\\", "\\\\"))
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=15)
+        assert r.returncode == 0, "持锁时子进程不应拿到锁"
+    finally:
+        lock1.release()
+    # 释放后应能拿到
+    lock2 = WriteLock(lock_path)
+    assert lock2.acquire() is True
+    lock2.release()
+
+
+def test_apply_changes_refuses_when_another_process_holds_lock(tmp_path):
+    """另一进程持锁时 apply_changes 拒绝写入并给明确提示。"""
+    src = str(tmp_path / "员工花名册.xlsx"); _make_src(src)
+    lock_path = src + ".write.lock"
+    lock = WriteLock(lock_path)
+    assert lock.acquire() is True
+    try:
+        r = apply_changes([{"action": "NEW", "new": {"员工姓名": "X", "手机号": "13800138000"}}], src)
+        assert r["ok"] is False
+        assert "锁" in r["error"] or "占用" in r["error"] or "写入" in r["error"]
+        assert r["backup_path"] == ""
+    finally:
+        lock.release()

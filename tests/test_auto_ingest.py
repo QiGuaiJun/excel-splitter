@@ -5,6 +5,21 @@ import pytest
 from services import auto_ingest
 
 
+def test_process_lock_uses_write_lock(tmp_path, monkeypatch):
+    """跨进程单例：把锁目录指向临时目录，验证锁文件被创建。"""
+    pending = str(tmp_path)
+    monkeypatch.setattr(auto_ingest, "paths", lambda: (pending, pending, pending + "/src.xlsx"))
+    # 重置模块级锁状态
+    monkeypatch.setattr(auto_ingest, "_PROCESS_LOCK", None)
+    assert auto_ingest._acquire_process_lock() is True
+    assert os.path.exists(os.path.join(pending, ".auto_ingest.process.lock"))
+    # 再拿一次（同进程内返回 True，因为是同一句柄）——真正跨进程互斥由 WriteLock 测试覆盖
+    assert auto_ingest._acquire_process_lock() is True
+    if auto_ingest._PROCESS_LOCK:
+        auto_ingest._PROCESS_LOCK.close()
+    monkeypatch.setattr(auto_ingest, "_PROCESS_LOCK", None)
+
+
 def test_build_change_update_existing_only_changed():
     idx = {
         "by_phone": {"13800000001": 2},
