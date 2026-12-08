@@ -425,8 +425,78 @@ def fetch_logs(limit=20):
         conn.close()
 
 
+def _safe_sheet_name(name, used):
+    """Excel sheet 名合法化：替换非法字符、截到 31 字、重名加序号。"""
+    s = re.sub(r'[/\\?*\[\]:]', "_", str(name or "").strip()) or "未命名"
+    s = s[:31]
+    base, i = s, 2
+    while s in used:
+        suffix = "(%d)" % i
+        s = base[:31 - len(suffix)] + suffix
+        i += 1
+    used.add(s)
+    return s
+
+
+def build_export_sheets(rows, keep, scfg):
+    """按归属市场拆 sheet：[(sheet名, 明细rows, 汇总DataFrame), ...]。
+
+    每个市场一个 sheet，sheet 内是该市场明细 + 该市场汇总（沿用配置口径）；
+    归属市场=未找到 的记录集中到最后一个「未找到」sheet，一条不丢。
+    sheet 顺序：有市场的按明细行数降序，未找到固定末尾。
+    """
+    groups = defaultdict(list)
+    for r in rows:
+        groups[str(r.get("归属市场") or "")].append(r)
+    names = [n for n in groups if n != NOT_FOUND]
+    names.sort(key=lambda n: -len(groups[n]))
+    if NOT_FOUND in groups:
+        names.append(NOT_FOUND)
+    used, sheets = set(), []
+    for n in names:
+        detail = groups[n]
+        df = pd.DataFrame([{c: r.get(c, "") for c in keep} for r in detail], columns=keep)
+        summary = build_summary(df, scfg) if scfg.get("enabled") else None
+        sheets.append((_safe_sheet_name(n, used), detail, summary))
+    return sheets
+
+
+def write_export_workbook(sheets):
+    """把 [(sheet名, 明细rows, 汇总DataFrame)] 写成 Excel buffer。
+
+    每个 sheet：上半段明细（表头加粗），空一行，下半段汇总（表头加粗）。
+    """
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    keep, _ = load_config()
+    wb = Workbook()
+    wb.remove(wb.active)
+    bold = Font(bold=True)
+    for name, detail, summary in sheets:
+        ws = wb.create_sheet(name)
+        ws.append(keep)
+        for c in ws[1]:
+            c.font = bold
+        for r in detail:
+            ws.append([r.get(c, "") for c in keep])
+        if summary is not None:
+            ws.append([])
+            cols = list(summary.columns)
+            ws.append(cols)
+            hr = ws.max_row
+            for c in ws[hr]:
+                c.font = bold
+            for _, row in summary.iterrows():
+                ws.append([row[c] for c in cols])
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf
+
+
 def export_excel(batch_no):
-    """导出 Excel：明细 sheet（配置 keep_columns）+ 汇总 sheet（配置 summary）。"""
+    """导出 Excel：按归属市场拆 sheet，每个 sheet 含该市场明细 + 汇总。"""
     keep, scfg = load_config()
     conn = get_mw_connection()
     try:
@@ -435,13 +505,4 @@ def export_excel(batch_no):
             rows = cur.fetchall()
     finally:
         conn.close()
-    df = pd.DataFrame([{c: r.get(c, "") for c in keep} for r in rows], columns=keep)
-    buf = io.BytesIO()
-    with pd.ExcelWriter(buf, engine="openpyxl") as w:
-        df.to_excel(w, sheet_name="明细", index=False)
-        if scfg.get("enabled"):
-            res = build_summary(df, scfg)
-            if res is not None:
-                res.to_excel(w, sheet_name="汇总", index=False)
-    buf.seek(0)
-    return buf
+    return write_export_workbook(build_export_sheets(rows, keep, scfg))

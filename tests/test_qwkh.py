@@ -132,6 +132,70 @@ class TestDesktopAnswerRegression:
             assert ok[c] / total >= 0.999, "%s 命中率不足: %d/%d" % (c, ok[c], total)
 
 
+class TestBuildExportSheets:
+    """导出按市场拆 sheet：纯函数分组 + 组内汇总，不依赖 DB。"""
+
+    @pytest.fixture
+    def cfg(self):
+        return qwkh.load_config()
+
+    @pytest.fixture
+    def rows(self):
+        def r(adder, market):
+            return {"添加人": adder, "归属市场": market, "门店编码": "T1",
+                    "门店名称": "某门店", "添加时间": "2026/12/07 20:23", "来源": "扫一扫"}
+        return [
+            r("蔡晓春", "台州商务商超"), r("蔡晓春", "台州商务商超"), r("张三", "台州商务商超"),
+            r("李四", "上海市场"), r("李四", "上海市场"),
+            r("森山健康管家1号", qwkh.NOT_FOUND), r("森山健康管家2号", qwkh.NOT_FOUND),
+            r("森山-小森", qwkh.NOT_FOUND),
+        ]
+
+    def test_splits_by_market_with_not_found_last(self, rows, cfg):
+        keep, scfg = cfg
+        sheets = qwkh.build_export_sheets(rows, keep, scfg)
+        assert [x[0] for x in sheets] == ["台州商务商超", "上海市场", qwkh.NOT_FOUND]
+
+    def test_detail_rows_conserved(self, rows, cfg):
+        keep, scfg = cfg
+        sheets = qwkh.build_export_sheets(rows, keep, scfg)
+        assert sum(len(x[1]) for x in sheets) == 8
+
+    def test_each_sheet_summary_total_equals_its_detail(self, rows, cfg):
+        keep, scfg = cfg
+        for name, detail, summary in qwkh.build_export_sheets(rows, keep, scfg):
+            total = summary[summary["添加人"] == "合计"]
+            assert len(total) == 1, name
+            assert int(total.iloc[0]["企微好友数"]) == len(detail), name
+
+    def test_sheet_name_is_excel_safe(self, cfg):
+        keep, scfg = cfg
+        bad = "市场A/跨店*B?['" + "很长" * 20
+        rows = [{"添加人": "x", "归属市场": bad, "门店编码": "", "门店名称": "业务员",
+                 "添加时间": "t", "来源": "s"}]
+        name = qwkh.build_export_sheets(rows, keep, scfg)[0][0]
+        assert len(name) <= 31
+        assert not (set('/\\*?[]:') & set(name))
+
+
+class TestWriteExportWorkbook:
+    def test_workbook_has_one_sheet_per_market(self):
+        keep, scfg = qwkh.load_config()
+        rows = [
+            {"添加人": "蔡晓春", "归属市场": "台州商务商超", "门店编码": "T1",
+             "门店名称": "店", "添加时间": "t", "来源": "s"},
+            {"添加人": "森山健康管家1号", "归属市场": qwkh.NOT_FOUND, "门店编码": "",
+             "门店名称": "业务员", "添加时间": "t", "来源": "s"},
+        ]
+        sheets = qwkh.build_export_sheets(rows, keep, scfg)
+        buf = qwkh.write_export_workbook(sheets)
+        import openpyxl
+        wb = openpyxl.load_workbook(buf, data_only=True)
+        assert wb.sheetnames == ["台州商务商超", qwkh.NOT_FOUND]
+        assert wb["台州商务商超"].max_row >= 5
+        wb.close()
+
+
 def test_module_imports():
     """保证服务层可被 import（防止语法/依赖错误漏检）。"""
     assert callable(qwkh.run_batch)
