@@ -122,3 +122,17 @@ def test_cards_page_clamp(client):
     j = client.get("/api/roster-audit/cards?page=999999").get_json()
     assert j["ok"]
     assert j["data"]["page"] == j["data"]["pages"]
+
+
+def test_cards_identity_from_master(client):
+    """卡片顶部带主档当前的部门/岗位/状态；原始手机号不外泄。"""
+    j = client.get("/api/roster-audit/cards?kw=胡利红&size=200").get_json()
+    assert j["ok"]
+    hu = [c for c in j["data"]["cards"] if c["员工姓名"] == "胡利红"]
+    assert hu, "应能查到胡利红的卡片"
+    for c in hu:
+        assert "_raw_phone" not in c, "原始手机号不能外泄"
+        assert "所在部门" in c and "岗位角色" in c and "在职状态" in c
+    # 至少一张卡有真实身份信息（胡利红在主档：杭州郊区商务商超/专职/在职）
+    assert any(c["所在部门"] == "杭州郊区商务商超" and c["岗位角色"] == "专职"
+               and c["在职状态"] == "在职" for c in hu)

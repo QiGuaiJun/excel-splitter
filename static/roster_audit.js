@@ -54,12 +54,18 @@
         "批次 #" + c.批次ID,
         c.操作人 ? esc(c.操作人) : ""
       ].filter(Boolean).map((x,i)=> i===0 ? x : `<span class="au-dot">·</span>${x}`).join("");
+      const identity = [c.所在部门, c.岗位角色, c.在职状态].filter(Boolean);
       return `<div class="au-card ${fail?'fail':''}">
         <div class="au-card-head">
           <div class="au-card-id"><span class="au-name">${esc(c.员工姓名||"（无姓名）")}</span>
             <span class="au-phone">${esc(c.识别手机号||"")}</span></div>
           <span class="au-result ${fail?'fail':''}">${esc(c.结果||"")}</span>
         </div>
+        ${identity.length ? `<div class="au-identity">
+          ${c.所在部门?`<span class="au-id-dept">${esc(c.所在部门)}</span>`:""}
+          ${c.岗位角色?`<span class="au-id-role">${esc(c.岗位角色)}</span>`:""}
+          ${c.在职状态?`<span class="au-id-status ${c.在职状态==='离职'?'off':''}">${esc(c.在职状态)}</span>`:""}
+        </div>` : ""}
         <div class="au-card-meta">${meta}</div>
         ${fail
           ? `<div class="au-fail-reason">失败原因：${esc(c.失败原因||"失败")}${c.来源凭证?`（${esc(c.来源凭证)}）`:""}</div>`

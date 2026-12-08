@@ -79,6 +79,8 @@ def _group_cards(rows):
             g = groups[key] = {
                 "key": "_".join(str(x) for x in key), "批次ID": r["批次ID"],
                 "员工姓名": r["员工姓名"] or "", "识别手机号": _mask_phone(phone),
+                "_raw_phone": phone,  # 内部用：查主档身份信息，返回前剥离
+                "所在部门": "", "岗位角色": "", "在职状态": "",
                 "触发来源": r["触发来源"] or "", "操作人": r["操作人"] or "",
                 "来源凭证": r["来源凭证"] or "", "时间": _fmt_time(r["时间"]),
                 "结果": r["结果"] or "", "失败原因": "", "fields": [],
@@ -95,6 +97,40 @@ def _group_cards(rows):
     return cards
 
 
+def fill_identity(cards):
+    """按完整手机号批量查主档当前值，填入部门/岗位/状态；查不到的留空。
+    只查当前页卡片，避免全量关联。"""
+    phones = [c.get("_raw_phone") for c in cards if c.get("_raw_phone")]
+    if not phones:
+        for c in cards:
+            c.pop("_raw_phone", None)
+        return cards
+    uniq = list(dict.fromkeys(phones))
+    info = {}
+    c = get_mw_connection()
+    try:
+        with c.cursor() as cur:
+            # 分批 IN 查询（上限约 500）
+            for i in range(0, len(uniq), 500):
+                chunk = uniq[i:i + 500]
+                ph = ",".join(["%s"] * len(chunk))
+                cur.execute("""SELECT ph.手机号, p.所在部门, p.岗位角色, p.在职状态
+                               FROM dim_person_phone ph JOIN dim_person p ON p.id=ph.人员ID
+                               WHERE ph.手机号 IN (%s)""" % ph, chunk)
+                for r in cur.fetchall():
+                    info[r["手机号"]] = r
+    finally:
+        c.close()
+    for card in cards:
+        raw = card.pop("_raw_phone", None)
+        r = info.get(raw) if raw else None
+        if r:
+            card["所在部门"] = r["所在部门"] or ""
+            card["岗位角色"] = r["岗位角色"] or ""
+            card["在职状态"] = r["在职状态"] or ""
+    return cards
+
+
 @bp.route("/roster-audit/cards", methods=["GET"])
 def cards():
     """卡片流：一人+一批次=一张卡片，按时间倒序分页。"""
@@ -107,9 +143,10 @@ def cards():
     total = len(all_cards)
     pages = max(1, (total + size - 1) // size)
     page = min(page, pages)
+    page_cards = fill_identity(all_cards[(page - 1) * size: page * size])
     return jsonify({"ok": True, "data": {
         "total": total, "pages": pages, "page": page, "size": size,
-        "cards": all_cards[(page - 1) * size: page * size],
+        "cards": page_cards,
     }})
 
 
