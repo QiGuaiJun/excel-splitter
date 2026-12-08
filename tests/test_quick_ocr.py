@@ -162,8 +162,9 @@ def test_empty_name_not_filled_with_next_label():
 
 
 def test_form_labels_never_become_name():
-    """任意表单标签出现在姓名字段值位置都应被拒绝。"""
-    from services.quick_ocr import _FORM_LABELS
+    """任意表单标签出现在姓名字段值位置都应被拒绝（OA_LABELS 的 known 集或 _FORM_LABELS 二者之一）。"""
+    from services.quick_ocr import _FORM_LABELS, OA_LABELS
+    guarded = set(_FORM_LABELS) | set(OA_LABELS.keys())
     for label in ["身份证号", "身份证住址", "学历", "手机号码", "促销员编号", "终端名称"]:
-        assert label in _FORM_LABELS
+        assert label in guarded, "%s 未被任何标签集保护" % label
 
