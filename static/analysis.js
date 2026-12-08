@@ -78,17 +78,19 @@
     }
     el.innerHTML = A.tasks.map(t=>{
       const on = t.是否启用 === 1 || t.是否启用 === "1" || t.是否启用 === true;
+      const key = esc(t.任务键);
+      const isQw = t.任务键 === "qwkh";
       return `
-      <div class="an-task-card ${on?'':'off'}">
+      <div class="an-task-card ${on?'':'off'} ${isQw?'an-task-qw':''}">
         <div class="an-task-head">
-          <div class="an-task-icon">📊</div>
+          <div class="an-task-icon">${isQw?'💬':'📊'}</div>
           <div>
             <div class="an-task-name">${esc(t.名称)}</div>
             <div class="an-task-sub">${esc(t.任务键)}</div>
           </div>
           <span class="an-task-tag ${on?'on':'off'}">${on?'已启用':'未启用'}</span>
         </div>
-        <button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="AN_run('${esc(t.任务键)}')">${on?'▶ 开始分析':'暂未启用'}</button>
+        <button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="${isQw?'QW_run()':`AN_run('${key}')`}">${on?(isQw?'▶ 开始处理':'▶ 开始分析'):'暂未启用'}</button>
         <div class="an-task-last">${t.最后运行时间?'上次运行 '+fmtTime(t.最后运行时间):'尚未运行'}</div>
       </div>`;
     }).join("");
@@ -430,6 +432,114 @@
   } else {
     init();
   }
+
+  /* =====================================================================
+   * 企微客户添加（qwkh）· 独立分支：不依赖时间区间，走 /api/qwkh/*
+   * 结果：6 列明细（分页/搜索/市场筛选）+ 汇总表 + 导出 Excel
+   * ===================================================================== */
+  const Q = { batch: "", page: 1, size: 50, total: 0, kw: "", market: "", markets: [], rows: [], summary: [], running: false };
+
+  window.QW_run = async function(){
+    if(Q.running){ toast("正在处理中，请稍候", "err"); return; }
+    Q.running = true;
+    const btn = event && event.target;
+    if(btn){ btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 处理中…'; }
+    const wrap = $("anResult");
+    if(wrap) wrap.innerHTML = '<div class="an-empty">正在读取企业微信源文件、匹配花名册与门店列表，请稍候…</div>';
+    try{
+      const r = await fetch("/api/qwkh/run", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({operator:"管理员"})
+      });
+      const j = await r.json();
+      if(!j.ok){ toast(j.msg || "处理失败", "err"); if(wrap) wrap.innerHTML=""; return; }
+      Q.batch = j.data.batch_no;
+      Q.page = 1; Q.kw = ""; Q.market = "";
+      toast(`处理完成：${j.data.rows} 行 · 匹配 ${j.data.matched} · 未找到 ${j.data.not_found} · ${j.data.elapsed_sec}s`, "ok");
+      await QW_load();
+    }catch(e){ toast("网络错误："+e.message, "err"); }
+    finally{
+      Q.running = false;
+      if(btn){ btn.disabled = false; btn.innerHTML = '▶ 开始处理'; }
+      loadTasks();
+    }
+  };
+
+  async function QW_load(){
+    if(!Q.batch) return;
+    const qs = `batch=${encodeURIComponent(Q.batch)}&page=${Q.page}&size=${Q.size}&kw=${encodeURIComponent(Q.kw)}&market=${encodeURIComponent(Q.market)}`;
+    try{
+      const [rr, sr] = await Promise.all([
+        fetch("/api/qwkh/result?" + qs),
+        fetch("/api/qwkh/summary?batch=" + encodeURIComponent(Q.batch)),
+      ]);
+      const jr = await rr.json(), js = await sr.json();
+      if(jr.ok){ Q.rows = jr.data.rows || []; Q.total = jr.data.total || 0; Q.markets = jr.data.markets || []; }
+      if(js.ok){ Q.summary = js.data || []; }
+    }catch(e){ console.error("加载企微结果失败", e); }
+    QW_render();
+  }
+
+  function QW_render(){
+    const wrap = $("anResult");
+    if(!wrap || !Q.batch) return;
+    const cols = ["添加人","归属市场","门店编码","门店名称","添加时间","来源"];
+    const totalPages = Math.max(1, Math.ceil(Q.total / Q.size));
+    let html = `
+    <div class="an-result-card qw-card">
+      <div class="an-result-head">
+        <h3>💬 企微客户添加 · 处理结果</h3>
+        <span class="qw-batch">批次 ${esc(Q.batch)} · 共 ${Q.total} 条</span>
+        <span class="spacer"></span>
+        <a class="btn btn-ghost" href="/api/qwkh/download?batch=${encodeURIComponent(Q.batch)}">⬇ 导出 Excel（明细+汇总）</a>
+        <button class="btn btn-ghost" onclick="QW_loadLatest()">载入最近批次</button>
+        <button class="btn btn-ghost" onclick="QW_close()">关闭</button>
+      </div>
+      <div class="qw-filters">
+        <input type="text" id="qwKw" placeholder="搜索添加人/门店名称" value="${esc(Q.kw)}" oninput="QW_onKw(this.value)">
+        <select id="qwMarket" onchange="QW_onMarket(this.value)">
+          <option value="">全部市场</option>
+          ${Q.markets.map(m=>`<option value="${esc(m)}" ${m===Q.market?'selected':''}>${esc(m)}</option>`).join("")}
+        </select>
+      </div>
+      <div class="table-wrap"><table class="an-table qw-table">
+        <thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join("")}</tr></thead>
+        <tbody>
+        ${Q.rows.length ? Q.rows.map(r=>`<tr>${cols.map(c=>`<td>${esc(r[c]||"—")}</td>`).join("")}</tr>`).join("")
+          : `<tr><td colspan="${cols.length}" class="an-empty">没有符合条件的记录</td></tr>`}
+        </tbody>
+      </table></div>
+      <div class="qw-pager">
+        <button class="btn btn-ghost" ${Q.page<=1?'disabled':''} onclick="QW_goto(${Q.page-1})">上一页</button>
+        <span>第 ${Q.page} / ${totalPages} 页</span>
+        <button class="btn btn-ghost" ${Q.page>=totalPages?'disabled':''} onclick="QW_goto(${Q.page+1})">下一页</button>
+      </div>
+      <div class="an-section-title">📊 汇总（按添加人 + 门店名称）</div>
+      <div class="table-wrap"><table class="an-table qw-sum">
+        <thead><tr><th>添加人</th><th>门店名称</th><th>企微好友数</th></tr></thead>
+        <tbody>${Q.summary.length ? Q.summary.map(s=>`<tr><td>${esc(s["添加人"]||"")}</td><td>${esc(s["门店名称"]||"")}</td><td><b>${esc(s["企微好友数"])}</b></td></tr>`).join("")
+          : `<tr><td colspan="3" class="an-empty">暂无汇总</td></tr>`}</tbody>
+      </table></div>
+    </div>`;
+    wrap.innerHTML = html;
+  }
+
+  let kwTimer = null;
+  window.QW_onKw = function(v){
+    Q.kw = v.trim(); Q.page = 1;
+    clearTimeout(kwTimer);
+    kwTimer = setTimeout(()=>QW_load(), 350);
+  };
+  window.QW_onMarket = function(v){ Q.market = v; Q.page = 1; QW_load(); };
+  window.QW_goto = function(p){ Q.page = p; QW_load(); };
+  window.QW_close = function(){ Q.batch=""; const w=$("anResult"); if(w) w.innerHTML=""; };
+  window.QW_loadLatest = async function(){
+    try{
+      const r = await fetch("/api/qwkh/latest"); const j = await r.json();
+      if(j.ok && j.data){ Q.batch = j.data.批次号; Q.page=1; Q.kw=""; Q.market=""; await QW_load(); }
+      else toast("还没有处理过任何批次", "err");
+    }catch(e){ toast("网络错误："+e.message, "err"); }
+  };
 
   window.AN = A;
   window.AN_init = init;
