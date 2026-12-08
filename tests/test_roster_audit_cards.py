@@ -25,6 +25,16 @@ def test_mask_phone():
     assert _mask_phone("123") == "123"
 
 
+def test_fmt_time():
+    """datetime → YYYY-MM-DD HH:MM:SS，绝不能是 HTTP 日期格式。"""
+    import datetime
+    from api.roster_audit import _fmt_time
+    assert _fmt_time(datetime.datetime(2026, 12, 7, 16, 3, 7)) == "2026-12-07 16:03:07"
+    assert _fmt_time(datetime.date(2026, 12, 7)) == "2026-12-07"
+    assert _fmt_time(None) == ""
+    assert _fmt_time("2026-12-07 16:03:07") == "2026-12-07 16:03:07"
+
+
 def test_group_one_person_many_fields_one_card():
     rows = [
         _row(1, "王芳", "13800138000", "所在部门", "A", "杭州郊区商务商超", cid=1),

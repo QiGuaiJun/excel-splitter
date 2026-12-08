@@ -2,6 +2,7 @@
 """花名册变更记录 API：批次列表 / 明细 / 个人轨迹 / 卡片流 / 导出 Excel。"""
 import io
 import os
+import re
 import datetime
 from flask import Blueprint, jsonify, request, send_file
 from openpyxl import Workbook
@@ -29,6 +30,20 @@ def _mask_phone(p):
     """138****5678；空值原样返回。"""
     v = str(p or "").strip()
     return v[:3] + "****" + v[-4:] if len(v) == 11 else v
+
+
+def _fmt_time(t):
+    """datetime → 'YYYY-MM-DD HH:MM:SS' 字符串；避免 jsonify 序列化成 HTTP 日期格式
+    （'Mon, 07 Dec 2026 16:03:07 GMT'）导致前端 slice 后只剩英文星期月份、丢了时刻。"""
+    if t is None:
+        return ""
+    if isinstance(t, datetime.datetime):
+        return t.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(t, datetime.date):
+        return t.strftime("%Y-%m-%d")
+    s = str(t).strip()
+    # 已是字符串也规整一下（防 HTTP 日期串混入）
+    return s if re.match(r"^\d{4}-\d{2}-\d{2}", s) else s
 
 
 def _filtered_changes():
@@ -65,7 +80,7 @@ def _group_cards(rows):
                 "key": "_".join(str(x) for x in key), "批次ID": r["批次ID"],
                 "员工姓名": r["员工姓名"] or "", "识别手机号": _mask_phone(phone),
                 "触发来源": r["触发来源"] or "", "操作人": r["操作人"] or "",
-                "来源凭证": r["来源凭证"] or "", "时间": r["时间"],
+                "来源凭证": r["来源凭证"] or "", "时间": _fmt_time(r["时间"]),
                 "结果": r["结果"] or "", "失败原因": "", "fields": [],
             }
         if r["结果"] == "失败" and not g["失败原因"]:
