@@ -160,6 +160,10 @@ def commit_changes(changes: list, source_path: str, map_to_headers_fn) -> dict:
                         k: ch.get(k) for k in ("员工姓名", "手机号", "姓名")
                         if ch.get(k)
                     }))
+                    # 新增人员若未提供在职状态，默认填「在职」
+                    # （企业微信名片录入的截图没有在职状态栏，人事表也可能查无）
+                    if "在职状态" in col_idx and not str(vals_map.get("在职状态") or "").strip():
+                        vals_map["在职状态"] = "在职"
                     row_vals = [
                         "" if vals_map.get(h, "") is None else str(vals_map.get(h, ""))
                         for h in headers

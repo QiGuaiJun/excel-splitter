@@ -74,11 +74,21 @@ def _filtered_changes():
 
 
 def _group_cards(rows):
-    """按「手机号+批次」聚合成卡片；空手机号每条独立成卡（用变更ID做键）。"""
+    """按「手机号+批次」聚合成卡片；空手机号每条独立成卡（用变更ID做键）。
+
+    特例：同一手机号跨批次的「整人新增」合并为一张卡——快速录入与花名册治理
+    会对同一次新增各记一条，展示时合并，底层审计日志不动。
+    """
     groups = {}
+    CT_ADD = "新增"  # 与 services/roster_audit.py 的 CT_ADD 保持一致（避免循环依赖）
     for r in rows:
         phone = str(r["识别手机号"] or "").strip()
-        key = ("phone", phone, r["批次ID"]) if phone else ("row", r["变更ID"])
+        is_add = (phone and r["变更类型"] == CT_ADD
+                  and str(r["字段名"] or "").strip() in ("整人", ""))
+        if is_add:
+            key = ("add", phone)  # 跨批次合并：快速录入 + 花名册治理的重复新增
+        else:
+            key = ("phone", phone, r["批次ID"]) if phone else ("row", r["变更ID"])
         g = groups.get(key)
         if g is None:
             g = groups[key] = {
@@ -89,16 +99,33 @@ def _group_cards(rows):
                 "触发来源": r["触发来源"] or "", "操作人": r["操作人"] or "",
                 "来源凭证": r["来源凭证"] or "", "时间": _fmt_time(r["时间"]),
                 "结果": r["结果"] or "", "失败原因": "", "fields": [],
+                "_rich": 0,  # 内部用：合并时优先保留信息更全的记录
             }
+        else:
+            # 合并新增卡时，元信息优先取「有凭证 / 快速录入」那条
+            rich = (1 if r["来源凭证"] else 0) + (1 if r["触发来源"] == "快速录入" else 0)
+            if is_add and rich > g["_rich"]:
+                g["_rich"] = rich
+                g["批次ID"] = r["批次ID"]
+                g["触发来源"] = r["触发来源"] or ""
+                g["操作人"] = r["操作人"] or ""
+                g["来源凭证"] = r["来源凭证"] or ""
+                g["时间"] = _fmt_time(r["时间"])
         if r["结果"] == "失败" and not g["失败原因"]:
             g["失败原因"] = r["失败原因"] or "失败"
         if r["员工姓名"] and not g["员工姓名"]:
             g["员工姓名"] = r["员工姓名"]
+        # 合并卡内重复的「新增整人」字段只保留一条
+        if is_add and any(f["字段名"] == (r["字段名"] or "") and f["变更类型"] == CT_ADD
+                          for f in g["fields"]):
+            continue
         g["fields"].append({
             "字段名": r["字段名"] or "", "原值": r["原值"] or "", "新值": r["新值"] or "",
             "变更类型": r["变更类型"] or "", "结果": r["结果"] or "",
         })
     cards = sorted(groups.values(), key=lambda g: (str(g["时间"] or ""), g["key"]), reverse=True)
+    for c in cards:
+        c.pop("_rich", None)
     return cards
 
 
