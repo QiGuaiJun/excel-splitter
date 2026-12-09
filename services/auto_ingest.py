@@ -152,17 +152,18 @@ def save_state(pending, state):
 
 
 def _roster_rows(source):
-    """读花名册 xlsx[新版本]，行号 person_id（与 quick_write 一致）。"""
-    import openpyxl
-    wb = openpyxl.load_workbook(source, read_only=True, data_only=True)
-    ws = wb["新版本"]
-    hdr = [c.value for c in ws[1]]
+    """读花名册 xlsx[新版本]，行号 person_id（与 quick_write 一致），走高速读取引擎。"""
+    from services.fast_excel import read_rows_fast
+
+    raw = read_rows_fast(source, "新版本", min_row=1)
+    if not raw:
+        return []
+    hdr = list(raw[0])
     rows = []
-    for i, r in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
+    for i, r in enumerate(raw[1:], start=2):
         d = {h: v for h, v in zip(hdr, r) if h}
         d["id"] = i
         rows.append(d)
-    wb.close()
     return rows
 
 
@@ -339,6 +340,7 @@ def tick():
     # 新文件：识别 + 去重
     plans = []   # (fn, fp, rec, change, label)
     audit_records = []  # 统一变更追踪（成功+失败都记）
+    roster_idx = None  # 批内只构建一次花名册索引，避免每张截图重复解析整本 xlsx
     for fn in files:
         fp = _fingerprint(os.path.join(pending, fn))
         prev = state.get(fn, {})
@@ -355,8 +357,9 @@ def tick():
                                   "voucher": fn})
             result["failed"] += 1
             continue
-        idx_state = load_state(pending)
-        change, err = build_change(rec, _build_index(source))
+        if roster_idx is None:
+            roster_idx = _build_index(source)
+        change, err = build_change(rec, roster_idx)
         if err:
             _log(pending, "去重失败 %s: %s" % (fn, err))
             state[fn] = {"status": "failed", "fp": fp, "error": err,
