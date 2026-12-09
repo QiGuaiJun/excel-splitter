@@ -233,35 +233,56 @@ def _split_ref(ref):
         return None, None
 
 
+_CELL_STYLE_RE = re.compile(
+    rb'<c\b(?=[^>]*\bs="(\d+)")[^>]*\br="([A-Za-z]+)(\d+)"'
+)
+
+
+def _col_letters_to_idx(letters: bytes) -> int:
+    col = 0
+    for ch in letters:
+        if 65 <= ch <= 90:
+            col = col * 26 + (ch - 64)
+        elif 97 <= ch <= 122:
+            col = col * 26 + (ch - 96)
+    return col
+
+
 def _scan_sheet_fills(zf, xml_path, sheet_name, style_colors):
-    """流式扫描单个子表，返回 {(sheet, row): {col_idx: 色值}}。"""
+    """高速扫描单个子表 XML，返回 {(sheet, row): {col_idx: 色值}}。
+
+    用 C 引擎字节正则直扫带 s="..." 的 <c> 节点，彻底消灭 ElementTree.iterparse
+    为全表几十万个单元格分配 Python Element 对象的开销。
+    """
     out = {}
     if not style_colors:
         return out
     try:
-        fh = zf.open(xml_path)
+        raw = zf.read(xml_path)
     except KeyError:
         return out
 
-    with fh:
-        for event, elem in ET.iterparse(fh, events=("end",)):
-            tag = elem.tag
-            if tag == f"{{{_MAIN}}}c":
-                style_idx = elem.get("s")
-                ref = elem.get("r")
-                if style_idx is not None and ref:
-                    try:
-                        si = int(style_idx)
-                    except ValueError:
-                        si = -1
-                    color = style_colors[si] if 0 <= si < len(style_colors) else None
-                    if color:
-                        row, col = _split_ref(ref)
-                        if row and col:
-                            out.setdefault((sheet_name, row), {})[col] = color
-            elif tag == f"{{{_MAIN}}}row":
-                # 行处理完即释放，避免整表 XML 在内存里越堆越大
-                elem.clear()
+    color_by_s = {
+        str(i).encode("ascii"): c
+        for i, c in enumerate(style_colors)
+        if c
+    }
+    if not color_by_s:
+        return out
+
+    col_cache = {}
+    for m in _CELL_STYLE_RE.finditer(raw):
+        color = color_by_s.get(m.group(1))
+        if color is None:
+            continue
+        col_bytes = m.group(2)
+        col = col_cache.get(col_bytes)
+        if col is None:
+            col = _col_letters_to_idx(col_bytes)
+            col_cache[col_bytes] = col
+        row = int(m.group(3))
+        if row and col:
+            out.setdefault((sheet_name, row), {})[col] = color
     return out
 
 

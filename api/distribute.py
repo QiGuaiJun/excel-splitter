@@ -18,6 +18,7 @@ import re
 import threading
 import traceback
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import pandas as pd
@@ -38,6 +39,12 @@ from services.masking import (
 )
 from services.summary_builder import build_summary, _to_num  # noqa: F401  _to_num 同名
 from services.excel_style import apply_fills, count_fills, read_fill_map
+from services.fast_excel import (
+    HAS_XLSXWRITER,
+    calamine_sheet_to_df,
+    open_calamine,
+    write_split_workbook,
+)
 
 
 # ----------------------------------------------------------------------------
@@ -276,19 +283,28 @@ def _prepare_df(path, file_id, ext, merge_sheets, source_col=None, source_map=No
     frames = []
     col_pos = {}
     if ext in (".xlsx", ".xlsm"):
-        # 流式只读：一次打开，逐张读取选中子表
-        from openpyxl import load_workbook
-
-        wb = load_workbook(path, read_only=True, data_only=True)
-        try:
+        # 优先使用 Rust calamine 解析器（提速 20x-60x），不可用时回退 openpyxl 流式只读
+        cwb = open_calamine(path)
+        if cwb is not None:
             for name in merge_sheets:
-                frame, pos = _sheet_to_df(wb, name, with_layout=True)
+                frame, pos = calamine_sheet_to_df(cwb, name, with_layout=True)
                 col_pos[name] = pos
                 cleaned = _clean(frame)
                 cleaned["__sheet__"] = name  # 多表合并后仍需知道行来自哪张子表
                 frames.append(cleaned)
-        finally:
-            wb.close()
+        else:
+            from openpyxl import load_workbook
+
+            wb = load_workbook(path, read_only=True, data_only=True)
+            try:
+                for name in merge_sheets:
+                    frame, pos = _sheet_to_df(wb, name, with_layout=True)
+                    col_pos[name] = pos
+                    cleaned = _clean(frame)
+                    cleaned["__sheet__"] = name  # 多表合并后仍需知道行来自哪张子表
+                    frames.append(cleaned)
+            finally:
+                wb.close()
         fills = read_fill_map(path, merge_sheets)
     else:
         for name in merge_sheets:
@@ -380,13 +396,11 @@ def inspect():
     try:
         sheets = []
         if ext in (".xlsx", ".xlsm"):
-            # 流式只读：只取表头 + 前 300 行，大文件也能秒开，不整体载入内存
-            from openpyxl import load_workbook
-
-            wb = load_workbook(path, read_only=True, data_only=True)
-            try:
-                for name in wb.sheetnames:
-                    sample = _sheet_to_df(wb, name, nrows=300)
+            # 优先 Rust calamine 解析（大文件百毫秒级），不可用时回退 openpyxl 流式只读
+            cwb = open_calamine(path)
+            if cwb is not None:
+                for name in cwb.sheet_names:
+                    sample = calamine_sheet_to_df(cwb, name, nrows=300)
                     cols = [str(c) for c in sample.columns]
                     col_meta = (
                         _col_meta(cols, sample)
@@ -397,8 +411,25 @@ def inspect():
                     sheets.append(
                         {"name": name, "columns": cols, "preview": preview, "colMeta": col_meta}
                     )
-            finally:
-                wb.close()
+            else:
+                from openpyxl import load_workbook
+
+                wb = load_workbook(path, read_only=True, data_only=True)
+                try:
+                    for name in wb.sheetnames:
+                        sample = _sheet_to_df(wb, name, nrows=300)
+                        cols = [str(c) for c in sample.columns]
+                        col_meta = (
+                            _col_meta(cols, sample)
+                            if len(sample)
+                            else {c: {"numeric": False, "measure": False} for c in cols}
+                        )
+                        preview = sample.head(3).values.tolist()
+                        sheets.append(
+                            {"name": name, "columns": cols, "preview": preview, "colMeta": col_meta}
+                        )
+                finally:
+                    wb.close()
         else:  # .xls 老格式回退 pandas
             xl = pd.ExcelFile(path)
             for name in xl.sheet_names:
@@ -539,31 +570,37 @@ def split():
             c for c in text_cols if c not in priority
         ]
 
-        # ---------- 分组拆分 ----------
+        # ---------- 分组拆分（单遍哈希分桶 O(N) + 流式并行写盘） ----------
         groups = []
-        # 分桶列已把脏行归到「未分类」；把该桶排到最后输出，正常市场在前
-        bucket_values = list(dict.fromkeys(df[bucket_col].tolist()))  # 保持出现顺序
+        # 一次 groupby 拿到各桶行号索引，彻底消灭循环内 O(K*N) 全表扫描
+        bucket_indices = df.groupby(bucket_col, sort=False).indices
+        bucket_values = list(bucket_indices.keys())
         values = [v for v in bucket_values if v != UNCATEGORIZED]
-        if UNCATEGORIZED in bucket_values:
+        if UNCATEGORIZED in bucket_indices:
             values.append(UNCATEGORIZED)
+
         used_names = {}
-        painted_total = 0  # 为日志统计：实际沿用了多少处源表底色
+        write_jobs = []
+        mask_cols = set(masks.keys())
+        has_row_anchor = "__sheet__" in dfm.columns and "__row__" in dfm.columns
+        header_key = (merge_sheets[0], 1)
+
         for val in values:
-            subset = dfm[df[bucket_col] == val]
+            idxs = bucket_indices[val]
+            subset = dfm.iloc[idxs]
             if sort_cols:  # 自动按文本维度排序，同类行聚在一起
                 subset = subset.sort_values(
                     by=sort_cols, kind="mergesort", na_position="last"
                 )
-            # 底色按"源表行"锚定：排序会改变输出行序，必须与 detail 一起取行锚点，
-            # 否则颜色会跟错行。__row__ 是 _clean 写入的 Excel 真实行号。
+            # 底色按"源表行"锚定：排序会改变输出行序，必须与 detail 一起取行锚点
             row_keys = (
                 list(zip(subset["__sheet__"].astype(str), subset["__row__"].astype(int)))
-                if "__sheet__" in subset.columns and "__row__" in subset.columns
+                if has_row_anchor and meta["fills"]
                 else []
             )
             detail = subset[keep].reset_index(drop=True)
             summary_df = (
-                build_summary(df[df[bucket_col] == val], sconf) if do_summary else None
+                build_summary(df.iloc[idxs], sconf) if do_summary else None
             )
             base = _safe_filename(val)
             fname = f"{base}{suffix}.xlsx"
@@ -574,42 +611,74 @@ def split():
             else:
                 used_names[fname] = 1
             fpath = os.path.join(out_dir, fname)
-            try:
-                write_detail = include_detail or summary_df is None  # 兜底：无汇总时必须写明细
-                with pd.ExcelWriter(fpath, engine="openpyxl") as writer:
-                    if write_detail:
-                        detail.to_excel(writer, index=False, sheet_name="明细")
-                        ws = writer.sheets["明细"]
-                        # 脱敏列设为文本格式，杜绝手机号/身份证科学计数法
-                        for idx, col in enumerate(keep, start=1):
-                            if col in masks:
-                                letter = ws.cell(row=1, column=idx).column_letter
-                                for cell in ws[letter]:
-                                    cell.number_format = "@"
-                        _autofit_ws(ws)  # 明细列宽行高自适应
-                        # 沿用源表单元格底色（按行锚点 + 列位换算，排序后不串行）
-                        painted_total += apply_fills(
-                            ws, meta["fills"], row_keys, keep, meta["col_pos"],
-                            header_key=(merge_sheets[0], 1),
-                        )
-                    if summary_df is not None:
-                        summary_df.to_excel(writer, index=False, sheet_name="汇总")
-                        ws_sum = writer.sheets["汇总"]
-                        # 汇总表标签设红色：文件发出去后，一眼区分「明细」和「汇总」
-                        ws_sum.sheet_properties.tabColor = SUMMARY_TAB_COLOR
-                        _autofit_ws(ws_sum, bold_last=True)
-            except Exception as e:
-                log.append(f"写入 {fname} 失败：{e}")
-                return jsonify(ok=False, msg=f"写入文件失败：{e}", log=log), 500
-            groups.append(
-                {
+            write_detail = include_detail or summary_df is None  # 兜底：无汇总时必须写明细
+            write_jobs.append((val, fname, fpath, detail, summary_df, row_keys, write_detail))
+
+        def _write_one(job):
+            val, fname, fpath, detail, summary_df, row_keys, write_detail = job
+            if HAS_XLSXWRITER:
+                painted = write_split_workbook(
+                    fpath=fpath,
+                    detail_df=detail,
+                    summary_df=summary_df,
+                    keep_cols=keep,
+                    mask_cols=mask_cols,
+                    fill_map=meta["fills"],
+                    row_keys=row_keys,
+                    col_pos=meta["col_pos"],
+                    header_key=header_key,
+                    write_detail=write_detail,
+                    summary_tab_color=SUMMARY_TAB_COLOR,
+                )
+                return painted, {
                     "value": val,
                     "rows": len(detail),
                     "file": fname,
                     "has_summary": summary_df is not None,
                     "has_detail": write_detail,
                 }
-            )
+            # 无 xlsxwriter 时回退 openpyxl
+            painted = 0
+            with pd.ExcelWriter(fpath, engine="openpyxl") as writer:
+                if write_detail:
+                    detail.to_excel(writer, index=False, sheet_name="明细")
+                    ws = writer.sheets["明细"]
+                    for idx, col in enumerate(keep, start=1):
+                        if col in masks:
+                            letter = ws.cell(row=1, column=idx).column_letter
+                            for cell in ws[letter]:
+                                cell.number_format = "@"
+                    _autofit_ws(ws)
+                    painted += apply_fills(
+                        ws, meta["fills"], row_keys, keep, meta["col_pos"],
+                        header_key=header_key,
+                    )
+                if summary_df is not None:
+                    summary_df.to_excel(writer, index=False, sheet_name="汇总")
+                    ws_sum = writer.sheets["汇总"]
+                    ws_sum.sheet_properties.tabColor = SUMMARY_TAB_COLOR
+                    _autofit_ws(ws_sum, bold_last=True)
+            return painted, {
+                "value": val,
+                "rows": len(detail),
+                "file": fname,
+                "has_summary": summary_df is not None,
+                "has_detail": write_detail,
+            }
+
+        painted_total = 0  # 为日志统计：实际沿用了多少处源表底色
+        try:
+            if len(write_jobs) >= 4:
+                with ThreadPoolExecutor(max_workers=min(8, len(write_jobs))) as pool:
+                    results = list(pool.map(_write_one, write_jobs))
+            else:
+                results = [_write_one(j) for j in write_jobs]
+            for painted, grp in results:
+                painted_total += painted
+                groups.append(grp)
+        except Exception as e:
+            log.append(f"写入文件失败：{e}")
+            return jsonify(ok=False, msg=f"写入文件失败：{e}", log=log), 500
 
         log.append(f"共拆分 {len(groups)} 份，合计 {int(sum(g['rows'] for g in groups))} 行。")
         fill_cells = count_fills(meta["fills"])
