@@ -394,7 +394,7 @@
   /* ---------- 渲染数据源卡片 ---------- */
   const CHANNEL_LABEL = {excel:"Excel", folder:"文件夹", database:"数据库", crawler:"爬虫"};
   const CHANNEL_ICON = {
-    excel:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="18" rx="2" fill="#e7f6f4" stroke="#0f9d8f" stroke-width="1.5"/><path d="M8 8h8M8 12h8M8 16h5" stroke="#0b7d72" stroke-width="1.5" stroke-linecap="round"/></svg>',
+    excel:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="18" rx="2" fill="var(--primary-soft)" stroke="var(--primary)" stroke-width="1.5"/><path d="M8 8h8M8 12h8M8 16h5" stroke="var(--primary-d)" stroke-width="1.5" stroke-linecap="round"/></svg>',
     folder:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" fill="#eef4ff" stroke="#2b6cb0" stroke-width="1.5"/></svg>',
     database:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="5" rx="8" ry="3" fill="#fff3df" stroke="#b07a1a" stroke-width="1.5"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" stroke="#b07a1a" stroke-width="1.5" fill="none"/></svg>',
     crawler:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3" fill="#fdecec" stroke="#c0392b" stroke-width="1.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" stroke="#c0392b" stroke-width="1.5" stroke-linecap="round"/></svg>',
@@ -1025,7 +1025,7 @@
       const fileInfo = $("fileInfo");
       if(fileInfo){
         const tip = j.truncated ? `<span style="color:var(--gold)">· ${esc(j.note)}</span>` : "";
-        fileInfo.innerHTML = `<div class="file-pick"><div class="fi"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="18" rx="2" fill="#dff1ef"/><path d="M14 3v4h4" stroke="#0f9d8f" stroke-width="1.6"/></svg></div><div><div class="fn">${esc(j.filename)}</div><div class="fs">来自数仓 ${esc(j.table)} · ${j.row_count.toLocaleString()} 行 · 读取成功 ${tip}</div></div><button class="linkbtn" onclick="openSourcePicker()">重新选择</button></div>`;
+        fileInfo.innerHTML = `<div class="file-pick"><div class="fi"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="18" rx="2" fill="var(--primary-soft)"/><path d="M14 3v4h4" stroke="var(--primary)" stroke-width="1.6"/></svg></div><div><div class="fn">${esc(j.filename)}</div><div class="fs">来自数仓 ${esc(j.table)} · ${j.row_count.toLocaleString()} 行 · 读取成功 ${tip}</div></div><button class="linkbtn" onclick="openSourcePicker()">重新选择</button></div>`;
       }
       const sheetWrap = $("sheetWrap");
       if(sheetWrap) sheetWrap.style.display = "block";

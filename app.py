@@ -48,6 +48,8 @@ app.register_blueprint(quickentry_bp, url_prefix="/api")
 app.register_blueprint(roster_audit_bp, url_prefix="/api")
 
 app.config["MAX_CONTENT_LENGTH"] = 512 * 1024 * 1024  # 最大 512MB
+app.config["TEMPLATES_AUTO_RELOAD"] = True  # 本地改模板即时生效（来自远程 UI 优化）
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0  # 静态资源禁用缓存，前端热刷新
 
 
 # ---------------------------------------------------------------------------

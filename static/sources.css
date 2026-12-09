@@ -43,7 +43,7 @@
 .src-card .sc-icon{width:40px;height:40px;border-radius:11px;background:var(--primary-soft);display:flex;align-items:center;justify-content:center;flex:none}
 .src-card .sc-name{font-weight:700;font-size:14.5px;flex:1;word-break:break-all;line-height:1.35}
 .src-card .sc-channel{font-size:10.5px;padding:3px 8px;border-radius:6px;font-weight:700;background:#eef2f1;color:var(--sub);white-space:nowrap;flex:none}
-.src-card .sc-channel.excel{background:#e7f6f4;color:#0b7d72}
+.src-card .sc-channel.excel{background:var(--primary-soft);color:var(--primary)}
 .src-card .sc-channel.folder{background:#eef4ff;color:#2b6cb0}
 .src-card .sc-channel.database{background:#fff3df;color:#b07a1a}
 .src-card .sc-channel.crawler{background:#fdecec;color:#c0392b}
@@ -78,12 +78,12 @@
 .form-row{margin-bottom:16px}
 .form-row label{display:block;font-size:13px;font-weight:700;margin-bottom:7px;color:var(--ink)}
 .form-row label .hint{font-weight:400;color:var(--faint);font-size:11.5px;margin-left:6px}
-.form-row input,.form-row select,.form-row textarea{width:100%;font-size:13.5px;padding:9px 12px;border:1px solid #cfdcd9;border-radius:9px;background:#fff;color:var(--ink);font-family:inherit}
+.form-row input,.form-row select,.form-row textarea{width:100%;font-size:13.5px;padding:9px 12px;border:1px solid var(--line-strong);border-radius:9px;background:#fff;color:var(--ink);font-family:inherit}
 .form-row input:focus,.form-row select:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px rgba(15,157,143,.12)}
 .form-row .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .channel-picker{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:18px}
 .channel-opt{border:2px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;transition:.15s;text-align:center}
-.channel-opt:hover{border-color:#9fd6d0}
+.channel-opt:hover{border-color:var(--primary-border)}
 .channel-opt.sel{border-color:var(--primary);background:var(--primary-soft)}
 .channel-opt .ci{font-size:24px;margin-bottom:6px}
 .channel-opt .ct{font-weight:700;font-size:13.5px}
@@ -97,9 +97,9 @@
 /* 预览表格 */
 .preview-table-wrap{border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:420px}
 .preview-table-wrap table{width:100%;border-collapse:collapse;font-size:12.5px}
-.preview-table-wrap thead th{background:#f6f9f8;text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);font-weight:700;color:var(--sub);white-space:nowrap;position:sticky;top:0}
-.preview-table-wrap tbody td{padding:8px 12px;border-bottom:1px solid #f0f4f3;white-space:nowrap;max-width:300px;overflow:hidden;text-overflow:ellipsis}
-.preview-table-wrap tbody tr:hover{background:#fafcfc}
+.preview-table-wrap thead th{background:var(--surface);text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);font-weight:700;color:var(--sub);white-space:nowrap;position:sticky;top:0}
+.preview-table-wrap tbody td{padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap;max-width:300px;overflow:hidden;text-overflow:ellipsis}
+.preview-table-wrap tbody tr:hover{background:#f5f5f7}
 .preview-meta{font-size:12px;color:var(--sub);margin-bottom:10px;display:flex;gap:14px;flex-wrap:wrap}
 
 /* 分类管理 */
@@ -119,7 +119,7 @@
 @keyframes toastIn{from{opacity:0;transform:translateX(-50%) translateY(-10px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
 
 /* spinner */
-.spinner{display:inline-block;width:18px;height:18px;border:2.5px solid #bfe6e1;border-top-color:var(--primary);border-radius:50%;animation:spin .7s linear infinite;vertical-align:middle}
+.spinner{display:inline-block;width:18px;height:18px;border:2.5px solid var(--primary-border);border-top-color:var(--primary);border-radius:50%;animation:spin .7s linear infinite;vertical-align:middle}
 @keyframes spin{to{transform:rotate(360deg)}}
 
 /* ============================================================
@@ -162,7 +162,7 @@
 .cat-card .cc-name{font-weight:700;font-size:15px;flex:1;word-break:break-all}
 .cat-card .cc-count{font-size:11px;background:#eef2f1;color:var(--sub);padding:3px 9px;border-radius:6px;font-weight:600}
 .cat-card .cc-stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
-.cat-card .cc-stat{text-align:center;padding:8px 4px;background:#fafcfc;border-radius:8px}
+.cat-card .cc-stat{text-align:center;padding:8px 4px;background:#f5f5f7;border-radius:8px}
 .cat-card .cc-stat .n{font-size:18px;font-weight:800;color:var(--ink)}
 .cat-card .cc-stat .l{font-size:10.5px;color:var(--faint);margin-top:2px}
 .cat-card .cc-stat.ready .n{color:#15a34a}
@@ -190,7 +190,7 @@
 .src-card .sc-actions .btn.cat-btn{color:var(--primary-d)}
 
 /* 文件夹扫描文件列表预览 */
-.folder-scan-list{max-height:200px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;background:#fafcfc}
+.folder-scan-list{max-height:200px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;background:#f5f5f7}
 .folder-scan-item{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid #eef2f1;font-size:13px}
 .folder-scan-item:last-child{border-bottom:none}
 .folder-scan-item .fsi-name{flex:1;word-break:break-all;color:var(--ink)}
@@ -201,7 +201,7 @@
 .src-pagination{display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding:12px 16px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
 .src-pagination .pg-info{font-size:13px;color:var(--sub);font-weight:600}
 .src-pagination .pg-controls{display:flex;align-items:center;gap:8px}
-.src-pagination .pg-size{padding:6px 10px;border:1px solid #cfdcd9;border-radius:8px;font-size:12.5px;font-family:inherit;background:#fff;cursor:pointer;color:var(--ink)}
+.src-pagination .pg-size{padding:6px 10px;border:1px solid var(--line-strong);border-radius:8px;font-size:12.5px;font-family:inherit;background:#fff;cursor:pointer;color:var(--ink)}
 .src-pagination .pg-btn{padding:6px 14px;font-size:12.5px}
 .src-pagination .pg-btn:disabled{opacity:.4;cursor:not-allowed}
 
