@@ -478,6 +478,17 @@ def loop(stop_event=None):
             STATE["last_result"] = r
             STATE["processed"] += r.get("moved", 0)
             STATE["failed"] += r.get("failed", 0)
+
+            # 待治理自动闭环：人工直接改 Excel 花名册后，data-converter 落「待治理」信号，
+            # 这里等文件稳定后自动跑治理写库（复用同一线程，天然串行，不并发跑治理）。
+            try:
+                from services import roster_watch
+                wr = roster_watch.tick()
+                if wr.get("status") in ("governed", "governed_again", "failed"):
+                    _log(paths()[0], "待治理自动处理: %s ids=%s %s" % (
+                        wr.get("status"), wr.get("ids"), wr.get("error", "")))
+            except Exception as we:
+                _log(paths()[0], "待治理自动处理异常: %s" % we)
         except Exception as e:
             STATE["last_error"] = str(e)[:300]
             try:
