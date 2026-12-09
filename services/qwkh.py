@@ -13,6 +13,7 @@ import io
 import json
 import os
 import re
+import threading
 import time
 from collections import defaultdict
 from datetime import datetime
@@ -21,7 +22,25 @@ import openpyxl
 import pandas as pd
 
 from db.memberworkbench import get_mw_connection
+from services.fast_excel import (
+    HAS_XLSXWRITER,
+    _cell_to_str,
+    read_rows_fast,
+    write_multi_sheet_buffer,
+)
 from services.summary_builder import build_summary
+
+# 维表文件 (path, mtime_ns, size) 内存缓存，避免每次跑批重读花名册/门店字典表
+_DIM_CACHE: dict = {}
+_DIM_CACHE_LOCK = threading.Lock()
+
+
+def _file_sig(path: str):
+    try:
+        st = os.stat(path)
+        return (os.path.abspath(path), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_DIR = r"D:\工作\森宇\资源文件\会员数据导入\企业微信"
@@ -70,61 +89,79 @@ def pick_latest(src_dir=SRC_DIR):
 
 def read_source(path):
     """读源文件「客户列表」sheet，返回原始行的 dict 列表（键=中文表头）。"""
-    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
-    try:
-        ws = wb[SHEET]
-        rows = list(ws.iter_rows(min_row=DATA_START, values_only=True))
-    finally:
-        wb.close()
+    rows = read_rows_fast(path, SHEET, min_row=DATA_START)
     result = []
+    ncols = len(RAW_COLUMNS)
     for r in rows:
         if not r or not r[0]:
             continue
-        row = {}
-        for i, col in enumerate(RAW_COLUMNS):
-            v = r[i] if i < len(r) else None
-            row[col] = "" if v is None else str(v).strip()
-        result.append(row)
+        rlen = len(r)
+        if rlen >= ncols:
+            result.append({
+                col: _cell_to_str(r[i]).strip()
+                for i, col in enumerate(RAW_COLUMNS)
+            })
+        else:
+            result.append({
+                col: (_cell_to_str(r[i]).strip() if i < rlen else "")
+                for i, col in enumerate(RAW_COLUMNS)
+            })
     return result
 
 
 def load_roster(path=ROSTER_PATH):
-    """读花名册[新版本]，返回 {姓名: [(所在部门, 门店编码), ...]}。"""
-    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
-    try:
-        ws = wb["新版本"]
-        roster = defaultdict(list)
-        for r in ws.iter_rows(min_row=2, values_only=True):
-            dept = str(r[0] or "").strip()
-            name = str(r[1] or "").strip()
-            code = str(r[3] or "").strip()
-            if name:
-                roster[name].append((dept, code))
-    finally:
-        wb.close()
-    return dict(roster)
+    """读花名册[新版本]，返回 {姓名: [(所在部门, 门店编码), ...]}（带 mtime 缓存）。"""
+    sig = _file_sig(path)
+    if sig is not None:
+        with _DIM_CACHE_LOCK:
+            cached = _DIM_CACHE.get(("roster", sig))
+            if cached is not None:
+                return cached
+    rows = read_rows_fast(path, "新版本", min_row=2)
+    roster = defaultdict(list)
+    for r in rows:
+        if not r or len(r) < 2:
+            continue
+        dept = _cell_to_str(r[0]).strip()
+        name = _cell_to_str(r[1]).strip()
+        code = _cell_to_str(r[3]).strip() if len(r) > 3 else ""
+        if name:
+            roster[name].append((dept, code))
+    res = dict(roster)
+    if sig is not None:
+        with _DIM_CACHE_LOCK:
+            _DIM_CACHE[("roster", sig)] = res
+    return res
 
 
 def load_stores(path=STORE_PATH):
-    """读商品字典[门店列表]，返回 (编码→名称, 51 个标准市场名)。"""
-    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
-    try:
-        ws = wb["门店列表"]
-        store_name = {}
-        std = []
-        for r in ws.iter_rows(min_row=2, values_only=True):
-            code = str(r[0] or "").strip()
-            name = str(r[1] or "").strip()
-            if len(r) > 4:
-                m = str(r[4] or "").strip()
-                if m:
-                    std.append(m)
-            if code:
-                store_name[code] = name
-    finally:
-        wb.close()
+    """读商品字典[门店列表]，返回 (编码→名称, 51 个标准市场名)（带 mtime 缓存）。"""
+    sig = _file_sig(path)
+    if sig is not None:
+        with _DIM_CACHE_LOCK:
+            cached = _DIM_CACHE.get(("stores", sig))
+            if cached is not None:
+                return cached
+    rows = read_rows_fast(path, "门店列表", min_row=2)
+    store_name = {}
+    std = []
+    for r in rows:
+        if not r:
+            continue
+        code = _cell_to_str(r[0]).strip() if len(r) > 0 else ""
+        name = _cell_to_str(r[1]).strip() if len(r) > 1 else ""
+        if len(r) > 4:
+            m = _cell_to_str(r[4]).strip()
+            if m:
+                std.append(m)
+        if code:
+            store_name[code] = name
     std = [m for m in dict.fromkeys(std) if m]
-    return store_name, std
+    res = (store_name, std)
+    if sig is not None:
+        with _DIM_CACHE_LOCK:
+            _DIM_CACHE[("stores", sig)] = res
+    return res
 
 
 def _enrich_one(adder, dept_path, roster, store_name, std_markets):
@@ -170,17 +207,59 @@ def _enrich_one(adder, dept_path, roster, store_name, std_markets):
 
 
 def enrich(rows, roster, store_name, std_markets):
-    """给每行补 4 列（纯函数，不改入参）。"""
+    """给每行补 4 列（纯函数，不改入参）。
+
+    批内按 (添加人, 添加人所属部门) 记忆化，并将标准市场按长度降序排好，
+    首次命中即最长匹配，将 O(N*M) 重复扫描坍缩为唯一人员-部门组合数。
+    """
+    sorted_markets = sorted((m for m in std_markets if m), key=len, reverse=True)
+    fuzzy_cache = {}
+    pair_cache = {}
+
+    def _resolve_market(fuzzy):
+        m = fuzzy_cache.get(fuzzy)
+        if m is not None:
+            return m
+        for cand in sorted_markets:
+            if cand in fuzzy:
+                fuzzy_cache[fuzzy] = cand
+                return cand
+        fuzzy_cache[fuzzy] = NOT_FOUND
+        return NOT_FOUND
+
     out = []
     for row in rows:
-        fuzzy, market, code, sname = _enrich_one(
-            row.get("添加人"), row.get("添加人所属部门"), roster, store_name, std_markets)
+        adder_raw = row.get("添加人")
+        dp_raw = row.get("添加人所属部门")
+        key = (adder_raw, dp_raw)
+        hit = pair_cache.get(key)
+        if hit is None:
+            adder = str(adder_raw or "").strip()
+            dp = str(dp_raw or "")
+            cands = roster.get(adder, ())
+            fuzzy = ""
+            for d, _code in cands:
+                if d and d in dp and len(d) > len(fuzzy):
+                    fuzzy = d
+            market = _resolve_market(fuzzy) if fuzzy else NOT_FOUND
+            code = ""
+            for d, cd in cands:
+                if d == market and cd:
+                    code = cd
+                    break
+            if market == NOT_FOUND and not code:
+                code = NOT_FOUND
+            sname = (store_name.get(code, "") if code else "") or NO_STORE
+            status = "匹配成功" if (code and code != NOT_FOUND) else NOT_FOUND
+            hit = (fuzzy, market, code, sname, status)
+            pair_cache[key] = hit
+        fuzzy, market, code, sname, status = hit
         new = dict(row)
         new["模糊市场"] = fuzzy
         new["归属市场"] = market
         new["门店编码"] = code
         new["门店名称"] = sname
-        new["匹配状态"] = "匹配成功" if (code and code != NOT_FOUND) else NOT_FOUND
+        new["匹配状态"] = status
         out.append(new)
     return out
 
@@ -385,21 +464,42 @@ def fetch_rows(batch_no, page=1, size=50, kw="", market=""):
         conn.close()
 
 
+def _summary_needed_cols(keep, scfg):
+    """提取汇总真正用到的列集合，避免无关列进入 DataFrame 构造。"""
+    if not scfg or not scfg.get("enabled"):
+        return []
+    cols = []
+    for g in (scfg.get("groups") or []):
+        c = g.get("col")
+        if c and c in keep and c not in cols:
+            cols.append(c)
+    for item in (scfg.get("sums") or []) + (scfg.get("counts") or []):
+        c = item.get("col")
+        if c and c in keep and c not in cols:
+            cols.append(c)
+    return cols
+
+
 def fetch_summary(batch_no):
-    """按配置的 summary 口径做汇总（复用 build_summary）。"""
+    """按配置的 summary 口径做汇总：优先下推 SQL 只查汇总所需列，避免 SELECT * 搬运全表。"""
     keep, scfg = load_config()
     if not scfg.get("enabled"):
         return []
+    needed = _summary_needed_cols(keep, scfg) or keep
+    select_sql = ", ".join(_qident(c) for c in needed)
     conn = get_mw_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT * FROM ads_qw_contact WHERE 批次号=%s", (batch_no,))
+            cur.execute(
+                f"SELECT {select_sql} FROM ads_qw_contact WHERE 批次号=%s",
+                (batch_no,),
+            )
             rows = cur.fetchall()
     finally:
         conn.close()
     if not rows:
         return []
-    df = pd.DataFrame([{c: r.get(c, "") for c in keep} for r in rows])
+    df = pd.DataFrame(rows, columns=needed)
     res = build_summary(df, scfg)
     return [] if res is None else res.to_dict("records")
 
@@ -453,10 +553,19 @@ def build_export_sheets(rows, keep, scfg):
     if NOT_FOUND in groups:
         names.append(NOT_FOUND)
     used, sheets = set(), []
+    do_sum = bool(scfg and scfg.get("enabled"))
+    sum_cols = _summary_needed_cols(keep, scfg) if do_sum else []
     for n in names:
         detail = groups[n]
-        df = pd.DataFrame([{c: r.get(c, "") for c in keep} for r in detail], columns=keep)
-        summary = build_summary(df, scfg) if scfg.get("enabled") else None
+        if do_sum and sum_cols:
+            # 仅提取汇总所需列构 DataFrame，避免把几十列明细全拷贝一遍
+            df = pd.DataFrame(
+                {c: [r.get(c, "") for r in detail] for c in sum_cols},
+                columns=sum_cols,
+            )
+            summary = build_summary(df, scfg)
+        else:
+            summary = None
         sheets.append((_safe_sheet_name(n, used), detail, summary))
     return sheets
 
@@ -465,11 +574,15 @@ def write_export_workbook(sheets):
     """把 [(sheet名, 明细rows, 汇总DataFrame)] 写成 Excel buffer。
 
     每个 sheet：上半段明细（表头加粗），空一行，下半段汇总（表头加粗）。
+    优先使用 xlsxwriter constant_memory 流式写盘，提速 5x-10x。
     """
+    keep, _ = load_config()
+    if HAS_XLSXWRITER:
+        return write_multi_sheet_buffer(sheets, keep)
+
     from openpyxl import Workbook
     from openpyxl.styles import Font
 
-    keep, _ = load_config()
     wb = Workbook()
     wb.remove(wb.active)
     bold = Font(bold=True)
