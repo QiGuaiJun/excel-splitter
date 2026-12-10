@@ -80,18 +80,22 @@
       const on = t.是否启用 === 1 || t.是否启用 === "1" || t.是否启用 === true;
       const key = esc(t.任务键);
       const isQw = t.任务键 === "qwkh";
+      const isOk = t.任务键 === "okrel";
       return `
-      <div class="an-task-card ${on?'':'off'} ${isQw?'an-task-qw':''}">
+      <div class="an-task-card ${on?'':'off'} ${isQw?'an-task-qw':''} ${isOk?'an-task-ok':''}">
         <div class="an-task-head">
-          <div class="an-task-icon">${isQw?'💬':'📊'}</div>
+          <div class="an-task-icon">${isQw?'💬':(isOk?'🔗':'📊')}</div>
           <div>
             <div class="an-task-name">${esc(t.名称)}</div>
             <div class="an-task-sub">${esc(t.任务键)}</div>
           </div>
           <span class="an-task-tag ${on?'on':'off'}">${on?'已启用':'未启用'}</span>
         </div>
-        <button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="${isQw?'QW_run()':`AN_run('${key}')`}">${on?(isQw?'▶ 开始处理':'▶ 开始分析'):'暂未启用'}</button>
-        <div class="an-task-last">${t.最后运行时间?'上次运行 '+fmtTime(t.最后运行时间):'尚未运行'}</div>
+        ${isOk
+          ? `<button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="OK_pick()">${on?'📁 选择文件':'暂未启用'}</button>
+             <input type="file" id="okFileInput" accept=".xlsx,.xls,.csv,.txt" style="display:none" onchange="OK_upload(this)">`
+          : `<button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="${isQw?'QW_run()':`AN_run('${key}')`}">${on?(isQw?'▶ 开始处理':'▶ 开始分析'):'暂未启用'}</button>`}
+        <div class="an-task-last">${isOk?'上传文件，自动补健康顾问/归属市场/健康值':(t.最后运行时间?'上次运行 '+fmtTime(t.最后运行时间):'尚未运行')}</div>
       </div>`;
     }).join("");
   }
@@ -432,6 +436,57 @@
   } else {
     init();
   }
+
+  /* =====================================================================
+   * 一键关系（okrel）· 上传任意 Excel/CSV → 补健康顾问/归属市场/健康值 → 下载
+   * ===================================================================== */
+  window.OK_pick = function(){
+    const inp = $("okFileInput");
+    if(inp){ inp.value = ""; inp.click(); }
+  };
+
+  window.OK_upload = async function(input){
+    const file = input && input.files && input.files[0];
+    if(!file) return;
+    const wrap = $("anResult");
+    if(wrap) wrap.innerHTML = '<div class="an-empty">正在匹配数据库、补三列，请稍候…</div>';
+    toast("正在处理 " + file.name + " …");
+    try{
+      const fd = new FormData();
+      fd.append("file", file);
+      const resp = await fetch("/api/onekey-relation/upload", { method:"POST", body:fd });
+      if(!resp.ok){
+        let msg = "处理失败";
+        try{ const j = await resp.json(); msg = j.msg || msg; }catch(e){ msg = "HTTP " + resp.status; }
+        toast(msg, "err"); if(wrap) wrap.innerHTML=""; return;
+      }
+      // 从响应头取统计
+      let stats = {};
+      try{ stats = JSON.parse(decodeURIComponent(resp.headers.get("X-Onekey-Stats")||"{}")); }catch(e){}
+      // 下载文件
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const cd = resp.headers.get("Content-Disposition")||"";
+      const m = cd.match(/filename\*?=(?:UTF-8''|"?)([^";]+)/i);
+      a.download = m ? decodeURIComponent(m[1]) : "一键关系结果.xlsx";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url), 1000);
+      toast(`完成：共 ${stats.rows||0} 行 · 匹配 ${stats.matched||0} · 未找到 ${stats.not_found||0} · ${stats.elapsed_sec||0}s`, "ok");
+      if(wrap) wrap.innerHTML = `<div class="an-result-card"><div class="an-result-head">
+        <h3>🔗 一键关系 · 处理完成</h3></div>
+        <div class="an-stats">
+          <div class="an-stat"><div class="n">${stats.rows||0}</div><div class="l">总行数</div></div>
+          <div class="an-stat"><div class="n">${stats.matched||0}</div><div class="l">已匹配</div></div>
+          <div class="an-stat err"><div class="n">${stats.not_found||0}</div><div class="l">未找到</div></div>
+          <div class="an-stat"><div class="n">${stats.elapsed_sec||0}s</div><div class="l">耗时</div></div>
+        </div>
+        <p style="color:var(--sub);font-size:13px">结果已下载（最左三列：健康顾问 / 归属市场 / 健康值）。源文件：${esc(stats.source_name||file.name)}</p>
+      </div>`;
+    }catch(e){ toast("网络错误："+e.message, "err"); if(wrap) wrap.innerHTML=""; }
+    finally{ input.value = ""; }
+  };
 
   /* =====================================================================
    * 企微客户添加（qwkh）· 独立分支：不依赖时间区间，走 /api/qwkh/*

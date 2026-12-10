@@ -747,6 +747,13 @@ def list_tasks():
     conn = get_mw_connection()
     try:
         with conn.cursor() as cur:
+            # 幂等 seed：内置任务键确保分析清单里始终可见（DB 驱动但自愈）
+            for key, name in (("qwkh", "企微客户添加"), ("okrel", "一键关系")):
+                cur.execute("SELECT id FROM analysis WHERE 任务键=%s", (key,))
+                if not cur.fetchone():
+                    cur.execute("INSERT INTO analysis (任务键,名称,是否启用) VALUES (%s,%s,1)",
+                                (key, name))
+                    conn.commit()
             cur.execute("SELECT * FROM analysis ORDER BY id")
             rows = cur.fetchall()
         return jsonify({"ok": True, "data": [_json_row(r) for r in rows]})
