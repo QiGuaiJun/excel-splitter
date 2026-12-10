@@ -146,3 +146,100 @@ def test_process_file_xlsx_input_also_xlsx_output(tmp_path, monkeypatch):
     buf, stats, name = okr.process_file(str(p))
     assert name == "月度报表.xlsx"
     assert buf.read(2) == b"PK"
+
+
+# ---------------------------------------------------------------------------
+# 新增：三层匹配（ads > 花名册 > 小票），健康值按 jfqjg 口径
+# ---------------------------------------------------------------------------
+def test_health_from_roster_self_purchase():
+    """顾问自购号：顾问=号码归属人本人，健康值=100（自购唯一命中）。"""
+    matched = [{"姓名": "张家香", "部门": "湖州商务商超", "市场": "湖州商务商超",
+                "编码": "P0015021", "门店编码": "T0001674", "角色": "专职",
+                "在职状态": "在职", "是否冲突": 0, "冲突原因": "", "人员ID": 1212}]
+    got = okr._health_from_roster(matched)
+    assert got["健康顾问"] == "张家香"
+    assert got["归属市场"] == "湖州商务商超"
+    assert got["健康值"] == 100
+    assert got["健康值原因"] == "自购唯一命中"
+
+
+def test_health_from_roster_resigned_self_purchase_is_65():
+    """离职顾问自购 = 顾问离职60 + 自购100 → 精确定义65。"""
+    matched = [{"姓名": "黄小娟", "部门": "杭州市区商务商超", "市场": "杭州市区商务商超",
+                "编码": "P0014106", "门店编码": "T0004175", "角色": "专职",
+                "在职状态": "离职", "是否冲突": 0, "冲突原因": "", "人员ID": 649}]
+    got = okr._health_from_roster(matched)
+    assert got["健康顾问"] == "黄小娟"
+    assert got["健康值"] == 65
+    assert "顾问离职" in got["健康值原因"]
+
+
+def test_health_from_ticket_unique_customer():
+    """顾客号唯一小票命中 = 85。"""
+    t = [{"顾问": "王芳", "市场": "上海市场", "顾问编码": "P1", "门店编码": "T1",
+          "提单时间": "2026-12-01 10:00:00"}]
+    got = okr._health_from_ticket(t, {}, {}, {}, {})
+    assert got["健康顾问"] == "王芳"
+    assert got["健康值"] == 85
+
+
+def test_health_from_ticket_multi_advisor_recent():
+    """顾客号多顾问 = 多顾问最近一单70。"""
+    t = [{"顾问": "王芳", "市场": "上海市场", "顾问编码": "P1", "门店编码": "T1",
+          "提单时间": "2026-12-01 10:00:00"},
+         {"顾问": "李娜", "市场": "上海市场", "顾问编码": "P2", "门店编码": "T2",
+          "提单时间": "2026-12-05 10:00:00"}]
+    got = okr._health_from_ticket(t, {}, {}, {}, {})
+    assert got["健康顾问"] == "李娜"  # 最近一单
+    assert got["健康值"] == 70
+
+
+def test_match_phones_ads_wins_over_roster(monkeypatch):
+    """三层优先级：ads 命中的号，即使花名册也有，取 ads 的值。"""
+    class FakeConn:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def close(self): pass
+        def cursor(self): return self
+        def execute(self, sql, args):
+            if "ads_analysis_result" in sql:
+                self.rows = [{"买家手机号": "13800138000", "健康顾问": "ADS顾问",
+                              "归属市场": "ADS市场", "健康值": 100,
+                              "健康值原因": "自购唯一命中", "订单创建时间": "2026-12-01"}]
+            else:
+                self.rows = []
+        def fetchall(self): return self.rows
+    monkeypatch.setattr(okr, "get_mw_connection", lambda: FakeConn())
+    got = okr.match_phones(["13800138000"])
+    assert got["13800138000"]["健康顾问"] == "ADS顾问"
+
+
+def test_match_phones_falls_back_to_roster(monkeypatch):
+    """ads 无命中 → 花名册反查补上顾问自购号。"""
+    class FakeConn:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def close(self): pass
+        def cursor(self): return self
+        def execute(self, sql, args=None):
+            if "ads_analysis_result" in sql:
+                self.rows = []
+            elif "dim_person_conflict" in sql:
+                self.rows = []
+            elif "FROM dim_person p" in sql:
+                self.rows = [{"id": 1212, "员工姓名": "张家香", "所在部门": "湖州商务商超",
+                              "归属市场": "湖州商务商超", "岗位编码": "P0015021",
+                              "门店编码": "T0001674", "岗位角色": "专职", "在职状态": "在职",
+                              "手机号": "17351657689"}]
+            elif "小票别名" in sql:
+                self.rows = []
+            elif "FROM dim_ticket" in sql:
+                self.rows = []
+            else:
+                self.rows = []
+        def fetchall(self): return self.rows
+    monkeypatch.setattr(okr, "get_mw_connection", lambda: FakeConn())
+    got = okr.match_phones(["17351657689"])
+    assert got["17351657689"]["健康顾问"] == "张家香"
+    assert got["17351657689"]["归属市场"] == "湖州商务商超"
+    assert got["17351657689"]["健康值"] == 100

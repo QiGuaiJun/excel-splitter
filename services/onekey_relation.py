@@ -5,8 +5,13 @@
 - 不清洗、不过滤、不去重：原文件每行 = 输出一行，所有列原样保留。
 - 手机号识别：全列扫描 11 位手机号（1[3-9]xxxxxxxxx）；列名或内容都算，
   「买家姓名」等列里混着的手机号也一起纳入。
-- 匹配：ads_analysis_result.买家手机号，一个手机号多笔取订单创建时间最近一笔的
-  健康顾问/归属市场/健康值；匹配不到三列留空。
+- 匹配（2026-12-10 用户三点口径）：结果表 AND 花名册都要查，健康值按积分加钱购
+  （jfqjg）逻辑现算。三层，优先级 ads > 花名册 > 小票：
+    1) ads_analysis_result：跑过分析的号，取最近一笔的顾问/市场/健康值（原行为）；
+    2) 花名册 dim_person_phone→dim_person：顾问自购号，顾问=号码归属人本人，
+       市场=主档归属市场，健康值按 jfqjg 自购口径（100/冲突+自购65/离职+自购65）；
+    3) 小票 dim_ticket：顾客号，85 唯一 / 70 多顾问最近一单，含离职、同名消歧。
+  三层都没有 → 三列留空（项目规则4：宁可留空不可猜补）。
 - 一行多个手机号：取从左到右第一个能匹配到库的，不展开多行。
 - 输出：三列放在最左边；**始终输出 xlsx**（避免 CSV 在 Excel 里列错位/挤成一格），
   文件名以原始数据源命名（去原扩展名 + .xlsx）。
@@ -15,9 +20,28 @@ import csv
 import io
 import os
 import re
+from collections import defaultdict
 
 from db.memberworkbench import get_mw_connection
 from services import fast_excel
+
+# 复用积分加钱购的健康值口径，避免两处常量/合并规则漂移。
+# api.analysis 只依赖 db.memberworkbench + flask，不反向依赖 services，无循环导入。
+from api.analysis import (
+    HEALTH_CODE_AMBIGUOUS,
+    HEALTH_CUSTOMER_UNIQUE,
+    HEALTH_MULTI_RECENT,
+    HEALTH_RESIGNED,
+    HEALTH_ROSTER_CONFLICT,
+    HEALTH_SELF_UNIQUE,
+    _customer_market,
+    _disambiguate_ticket_record,
+    _display_market,
+    _pick_roster,
+    _ticket_advisor_resigned,
+    clean_phone,
+    merge_health,
+)
 
 NEW_COLS = ["健康顾问", "归属市场", "健康值"]
 PHONE_RE = re.compile(r"(?<!\d)(1[3-9]\d{9})(?!\d)")
@@ -43,10 +67,135 @@ def find_phones_in_row(row):
     return found
 
 
-def match_phones(phones):
-    """批量匹配：{手机号: {健康顾问,归属市场,健康值}}。
+def _load_roster(cur):
+    """手机号 → 花名册记录（与 api.analysis._load_roster 同口径）。
 
-    一个手机号多笔订单取订单创建时间最近一笔；批量 IN 查询避免逐行查库。
+    只加载匹配所需字段；未裁决冲突（待裁决=1）计入冲突标记，
+    一人多号经 dim_person_phone 展开指向同一份主档记录。
+    """
+    conflict_cnt = defaultdict(int)
+    conflict_txt = defaultdict(list)
+    cur.execute("SELECT 涉及人员ID,冲突类型,冲突详情 FROM dim_person_conflict "
+                "WHERE 待裁决=1")
+    for r in cur.fetchall():
+        pid = r["涉及人员ID"]
+        conflict_cnt[pid] += 1
+        if len(conflict_txt[pid]) < 2:
+            conflict_txt[pid].append(
+                "%s：%s" % (r["冲突类型"] or "", (r["冲突详情"] or "")[:120]))
+    roster = defaultdict(list)
+    cur.execute(
+        "SELECT p.id, p.员工姓名, p.所在部门, p.归属市场, p.岗位编码, p.门店编码, "
+        "       p.岗位角色, p.在职状态, ph.手机号 "
+        "FROM dim_person p LEFT JOIN dim_person_phone ph ON ph.人员ID=p.id")
+    for r in cur.fetchall():
+        phone, dirty = clean_phone(r["手机号"])
+        if dirty or not phone:
+            continue
+        pid = r["id"]
+        reasons = conflict_txt.get(pid, [])
+        roster[phone].append({
+            "姓名": r["员工姓名"], "部门": r["所在部门"], "市场": r["归属市场"],
+            "编码": r["岗位编码"], "门店编码": r["门店编码"], "角色": r["岗位角色"],
+            "在职状态": r["在职状态"],
+            "是否冲突": 1 if reasons else 0,
+            "冲突原因": "；".join(reasons),
+            "人员ID": pid,
+        })
+    return roster
+
+
+def _load_ticket(cur, alias=None):
+    """手机号 → 小票记录（与 api.analysis._load_ticket 同口径）。"""
+    if alias is None:
+        alias = {}
+        try:
+            cur.execute("SELECT 识别姓名,目标值 FROM cfg_person_decision "
+                        "WHERE 规则类型='小票别名'")
+            for r in cur.fetchall():
+                a = (r["识别姓名"] or "").strip()
+                b = (r["目标值"] or "").strip()
+                if a and b:
+                    alias[a] = b
+        except Exception:
+            alias = {}
+    ticket = defaultdict(list)
+    cur.execute("SELECT 消费者手机号,健康顾问,健康顾问编码,门店编码,归属市场,提单时间 "
+                "FROM dim_ticket")
+    for r in cur.fetchall():
+        phone, dirty = clean_phone(r["消费者手机号"])
+        if dirty or not phone:
+            continue
+        advisor = (r["健康顾问"] or "").strip()
+        advisor = alias.get(advisor, advisor)
+        ticket[phone].append({
+            "顾问": advisor, "市场": r["归属市场"],
+            "顾问编码": (r.get("健康顾问编码") or "").strip(),
+            "门店编码": (r.get("门店编码") or "").strip(),
+            "提单时间": r["提单时间"],
+        })
+    return ticket
+
+
+def _health_from_roster(matched):
+    """顾问自购号：号码归属人本人=顾问，按 jfqjg 自购口径算健康值。"""
+    conflict = len(matched) > 1 or any(m["是否冲突"] for m in matched)
+    rec = _pick_roster(matched)
+    consultant = rec["姓名"] or ""
+    raw_market = (rec.get("市场") or "").strip() or (rec.get("部门") or "")
+    market = _display_market(raw_market, rec.get("部门"))
+    flags = []
+    if conflict:
+        detail = (rec.get("冲突原因") or "").strip()
+        flags.append((HEALTH_ROSTER_CONFLICT,
+                      "花名册冲突（%s）" % detail if detail else "花名册冲突"))
+    if (rec.get("在职状态") or "").strip() == "离职":
+        flags.append((HEALTH_RESIGNED, "顾问离职"))
+    flags.append((HEALTH_SELF_UNIQUE, "自购唯一命中"))
+    health, reason = merge_health(flags)
+    return {"健康顾问": consultant, "归属市场": market,
+            "健康值": health, "健康值原因": reason}
+
+
+def _health_from_ticket(t, roster_by_name, status_by_name, status_by_name_market, dept_by_name):
+    """顾客号：按 jfqjg 小票口径算健康值（唯一85/多顾问70，含离职、同名消歧）。"""
+    if len(set(x["顾问"] for x in t)) > 1:
+        t_sorted = sorted(t, key=lambda x: str(x["提单时间"]), reverse=True)
+        rec = t_sorted[0]
+        flags = [(HEALTH_MULTI_RECENT, "多顾问最近一单")]
+    else:
+        rec = t[0]
+        flags = [(HEALTH_CUSTOMER_UNIQUE, "顾客小票唯一命中")]
+    hit = _disambiguate_ticket_record(rec, roster_by_name)
+    sibs = roster_by_name.get((rec.get("顾问") or "").strip(), [])
+    pids = set(r.get("人员ID") for r in sibs if r.get("人员ID"))
+    n_people = len(pids) if pids else len(sibs)
+    if hit is None and n_people > 1:
+        flags.append((HEALTH_CODE_AMBIGUOUS,
+                      "同市场同名无法区分（P码%s/门店%s均指向多人）" %
+                      (rec.get("顾问编码") or "空", rec.get("门店编码") or "空")))
+        consultant = (rec["顾问"] or "").strip()
+        market = _display_market(_customer_market(hit, rec, roster_by_name),
+                                 dept_by_name.get(consultant, ""))
+        health, reason = merge_health(flags)
+        return {"健康顾问": consultant, "归属市场": market,
+                "健康值": health, "健康值原因": reason}
+    if _ticket_advisor_resigned(rec["顾问"], rec["市场"], status_by_name,
+                                status_by_name_market, hit=hit):
+        flags.append((HEALTH_RESIGNED, "顾问离职"))
+    health, reason = merge_health(flags)
+    consultant = (rec["顾问"] or "").strip()
+    market = _display_market(_customer_market(hit, rec, roster_by_name),
+                             dept_by_name.get(consultant, ""))
+    return {"健康顾问": consultant, "归属市场": market,
+            "健康值": health, "健康值原因": reason}
+
+
+def match_phones(phones):
+    """批量匹配：{手机号: {健康顾问,归属市场,健康值,健康值原因}}。
+
+    三层优先级 ads > 花名册 > 小票（用户 2026-12-10 三点口径）。
+    ads 取最近一笔；花名册按 jfqjg 自购口径现算；小票按 jfqjg 顾客口径现算。
     """
     uniq = list(dict.fromkeys(p for p in phones if p))
     if not uniq:
@@ -55,11 +204,12 @@ def match_phones(phones):
     conn = get_mw_connection()
     try:
         with conn.cursor() as cur:
+            # 第1层：ads_analysis_result（跑过分析的号，原行为）
             for i in range(0, len(uniq), 500):
                 chunk = uniq[i:i + 500]
                 ph = ",".join(["%s"] * len(chunk))
                 cur.execute(
-                    "SELECT 买家手机号,健康顾问,归属市场,健康值,订单创建时间 "
+                    "SELECT 买家手机号,健康顾问,归属市场,健康值,健康值原因,订单创建时间 "
                     "FROM ads_analysis_result WHERE 买家手机号 IN (%s) "
                     "ORDER BY 订单创建时间 DESC" % ph, chunk)
                 for r in cur.fetchall():
@@ -69,7 +219,36 @@ def match_phones(phones):
                             "健康顾问": r["健康顾问"] or "",
                             "归属市场": r["归属市场"] or "",
                             "健康值": r["健康值"],
+                            "健康值原因": r.get("健康值原因") or "",
                         }
+
+            # 剩余未命中号 → 花名册 / 小票
+            missing = [p for p in uniq if p not in result]
+            if missing:
+                roster = _load_roster(cur)
+                ticket = _load_ticket(cur)
+                roster_by_name = defaultdict(list)
+                dept_by_name = {}
+                status_by_name = defaultdict(set)
+                status_by_name_market = defaultdict(set)
+                for recs in roster.values():
+                    for rec in recs:
+                        nm = (rec.get("姓名") or "").strip()
+                        st = (rec.get("在职状态") or "").strip()
+                        dp = (rec.get("部门") or "").strip()
+                        if nm:
+                            status_by_name[nm].add(st)
+                            status_by_name_market[(nm, (rec.get("市场") or "").strip())].add(st)
+                            if dp and nm not in dept_by_name:
+                                dept_by_name[nm] = dp
+                            roster_by_name[nm].append(rec)
+                for p in missing:
+                    if roster.get(p):
+                        result[p] = _health_from_roster(roster[p])
+                    elif ticket.get(p):
+                        result[p] = _health_from_ticket(
+                            ticket[p], roster_by_name, status_by_name,
+                            status_by_name_market, dept_by_name)
     finally:
         conn.close()
     return result
