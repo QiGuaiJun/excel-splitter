@@ -10,6 +10,10 @@
     curRangeEnd: "",     // 结束月份 YYYY-MM
     result: null,
     stats: null,
+    okJob: null,        // 一键关系：当前上传 job_id
+    okFilename: "",     // 一键关系：原始文件名
+    okStats: null,      // 一键关系：分析结果统计
+    okError: "",        // 一键关系：错误提示
     sync: [],
     progress: null,      // 当前批次进度
     lastBatch: "",       // 最近一次运行的批次号
@@ -93,9 +97,14 @@
         </div>
         ${isOk
           ? `<button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="OK_pick()">${on?'📁 选择文件':'暂未启用'}</button>
-             <input type="file" id="okFileInput" accept=".xlsx,.xls,.csv,.txt" style="display:none" onchange="OK_upload(this)">`
+             <input type="file" id="okFileInput" accept=".xlsx,.xls,.csv,.txt" style="display:none" onchange="OK_upload(this)">
+             ${A.okJob
+               ? `<button class="btn btn-primary an-task-run" onclick="OK_analyze()">▶ 开始分析</button>
+                  <div class="an-task-last">已选：${esc(A.okFilename)}</div>`
+               : ''}
+             ${A.okError ? `<div class="an-ok-error">${esc(A.okError)}</div>` : ''}`
           : `<button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="${isQw?'QW_run()':`AN_run('${key}')`}">${on?(isQw?'▶ 开始处理':'▶ 开始分析'):'暂未启用'}</button>`}
-        <div class="an-task-last">${isOk?'上传文件，自动补健康顾问/归属市场/健康值':(t.最后运行时间?'上次运行 '+fmtTime(t.最后运行时间):'尚未运行')}</div>
+        <div class="an-task-last">${isOk?'上传文件 → 开始分析 → 下载结果（xlsx）':(t.最后运行时间?'上次运行 '+fmtTime(t.最后运行时间):'尚未运行')}</div>
       </div>`;
     }).join("");
   }
@@ -440,6 +449,7 @@
   /* =====================================================================
    * 一键关系（okrel）· 上传任意 Excel/CSV → 补健康顾问/归属市场/健康值 → 下载
    * ===================================================================== */
+  // 第1步：选文件 → 上传到服务端暂存，回 job_id（不处理）
   window.OK_pick = function(){
     const inp = $("okFileInput");
     if(inp){ inp.value = ""; inp.click(); }
@@ -448,44 +458,66 @@
   window.OK_upload = async function(input){
     const file = input && input.files && input.files[0];
     if(!file) return;
+    A.okError = ""; A.okStats = null;
+    const fd = new FormData();
+    fd.append("file", file);
+    try{
+      const resp = await fetch("/api/onekey-relation/upload", { method:"POST", body:fd });
+      const j = await resp.json();
+      if(!resp.ok || !j.ok) throw new Error(j.msg || ("HTTP " + resp.status));
+      A.okJob = j.job_id;
+      A.okFilename = j.filename || file.name;
+      toast("已选择 " + A.okFilename + "，请点击开始分析");
+    }catch(e){
+      A.okJob = null; A.okError = e.message;
+      toast(e.message, "err");
+    }finally{
+      input.value = "";
+      if(typeof renderTasks === "function") renderTasks();
+      const wrap = $("anResult");
+      if(wrap) wrap.innerHTML = "";
+    }
+  };
+
+  // 第2步：开始分析 → 匹配数据库补三列 → 回统计，显示下载按钮
+  window.OK_analyze = async function(){
+    if(!A.okJob){ toast("请先选择文件", "err"); return; }
     const wrap = $("anResult");
     if(wrap) wrap.innerHTML = '<div class="an-empty">正在匹配数据库、补三列，请稍候…</div>';
-    toast("正在处理 " + file.name + " …");
     try{
-      const fd = new FormData();
-      fd.append("file", file);
-      const resp = await fetch("/api/onekey-relation/upload", { method:"POST", body:fd });
-      if(!resp.ok){
-        let msg = "处理失败";
-        try{ const j = await resp.json(); msg = j.msg || msg; }catch(e){ msg = "HTTP " + resp.status; }
-        toast(msg, "err"); if(wrap) wrap.innerHTML=""; return;
-      }
-      // 从响应头取统计
-      let stats = {};
-      try{ stats = JSON.parse(decodeURIComponent(resp.headers.get("X-Onekey-Stats")||"{}")); }catch(e){}
-      // 下载文件
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      const cd = resp.headers.get("Content-Disposition")||"";
-      const m = cd.match(/filename\*?=(?:UTF-8''|"?)([^";]+)/i);
-      a.download = m ? decodeURIComponent(m[1]) : "一键关系结果.xlsx";
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(()=>URL.revokeObjectURL(url), 1000);
-      toast(`完成：共 ${stats.rows||0} 行 · 匹配 ${stats.matched||0} · 未找到 ${stats.not_found||0} · ${stats.elapsed_sec||0}s`, "ok");
+      const resp = await fetch("/api/onekey-relation/analyze", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({job_id: A.okJob})
+      });
+      const j = await resp.json();
+      if(!resp.ok || !j.ok) throw new Error(j.msg || ("HTTP " + resp.status));
+      A.okStats = j;
+      toast(`完成：共 ${j.rows||0} 行 · 匹配 ${j.matched||0} · 未找到 ${j.not_found||0}`, "ok");
       if(wrap) wrap.innerHTML = `<div class="an-result-card"><div class="an-result-head">
-        <h3>🔗 一键关系 · 处理完成</h3></div>
+        <h3>🔗 一键关系 · 分析完成</h3></div>
         <div class="an-stats">
-          <div class="an-stat"><div class="n">${stats.rows||0}</div><div class="l">总行数</div></div>
-          <div class="an-stat"><div class="n">${stats.matched||0}</div><div class="l">已匹配</div></div>
-          <div class="an-stat err"><div class="n">${stats.not_found||0}</div><div class="l">未找到</div></div>
-          <div class="an-stat"><div class="n">${stats.elapsed_sec||0}s</div><div class="l">耗时</div></div>
+          <div class="an-stat"><div class="n">${j.rows||0}</div><div class="l">总行数</div></div>
+          <div class="an-stat"><div class="n">${j.matched||0}</div><div class="l">已匹配</div></div>
+          <div class="an-stat err"><div class="n">${j.not_found||0}</div><div class="l">未找到</div></div>
+          <div class="an-stat"><div class="n">${j.elapsed_sec||0}s</div><div class="l">耗时</div></div>
         </div>
-        <p style="color:var(--sub);font-size:13px">结果已下载（最左三列：健康顾问 / 归属市场 / 健康值）。源文件：${esc(stats.source_name||file.name)}</p>
+        <p style="color:var(--sub);font-size:13px;margin-bottom:14px">最左三列：健康顾问 / 归属市场 / 健康值；其余字段保持原样。源文件：${esc(j.source_name||A.okFilename)}</p>
+        <button class="btn btn-primary an-ok-download" onclick="OK_download()">⬇ 下载结果（xlsx）</button>
       </div>`;
-    }catch(e){ toast("网络错误："+e.message, "err"); if(wrap) wrap.innerHTML=""; }
-    finally{ input.value = ""; }
+    }catch(e){
+      toast(e.message, "err");
+      if(wrap) wrap.innerHTML = `<div class="an-result-card"><div class="an-ok-error">${esc(e.message)}</div></div>`;
+    }
+  };
+
+  // 第3步：下载结果 xlsx（文件名 = 原始数据源名 + .xlsx）
+  window.OK_download = function(){
+    if(!A.okJob){ toast("请先分析", "err"); return; }
+    const a = document.createElement("a");
+    a.href = "/api/onekey-relation/download/" + encodeURIComponent(A.okJob);
+    a.download = "";
+    document.body.appendChild(a); a.click(); a.remove();
   };
 
   /* =====================================================================

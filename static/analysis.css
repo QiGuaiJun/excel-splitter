@@ -76,6 +76,8 @@
 
 /* ---------- 一键关系（okrel）---------- */
 .an-task-ok .an-task-icon{background:#e8f5e9}
+.an-ok-error{color:var(--err);font-size:12.5px;line-height:1.5;padding:8px 11px;background:var(--err-soft);border-radius:8px}
+.an-ok-download{margin-top:4px}
 
 /* ---------- 企微客户添加（qwkh）---------- */
 .an-task-qw .an-task-icon{background:#e8f0fe}

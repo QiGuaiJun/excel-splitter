@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TDD：一键关系 —— 手机号识别、补列位置、多笔取最近、匹配不到留空、双格式。"""
+"""TDD：一键关系 —— 手机号识别、补列位置、多笔取最近、匹配不到留空、xlsx 输出、分列保持原样。"""
 import io
 import os
 
@@ -55,7 +55,7 @@ def test_write_xlsx_and_csv_roundtrip(tmp_path):
     xbuf = okr.write_xlsx(header, rows)
     assert xbuf.read(2) == b"PK"
     cbuf = okr.write_csv(header, rows)
-    assert cbuf.read() .startswith(b"\xef\xbb\xbf")
+    assert cbuf.read().startswith(b"\xef\xbb\xbf")
 
 
 def test_match_phones_takes_latest_order(monkeypatch):
@@ -66,7 +66,6 @@ def test_match_phones_takes_latest_order(monkeypatch):
         def close(self): pass
         def cursor(self): return self
         def execute(self, sql, args):
-            # 模拟 ORDER BY 订单创建时间 DESC 的结果
             self.rows = [
                 {"买家手机号": "13800138000", "健康顾问": "最新顾问", "归属市场": "上海市场", "健康值": 100},
                 {"买家手机号": "13800138000", "健康顾问": "旧顾问", "归属市场": "杭州市场", "健康值": 60},
@@ -76,3 +75,74 @@ def test_match_phones_takes_latest_order(monkeypatch):
     got = okr.match_phones(["13800138000"])
     assert got["13800138000"]["健康顾问"] == "最新顾问"
     assert got["13800138000"]["健康值"] == 100
+
+
+# ---------------------------------------------------------------------------
+# 新增：分隔符识别（防止整行数据挤进一个单元格）
+# ---------------------------------------------------------------------------
+def test_read_table_detects_tab_delimiter(tmp_path):
+    p = tmp_path / "tab.txt"
+    p.write_text("买家姓名\t订单号\t买家手机号\n张三\tE1\t13800138000\n", encoding="utf-8")
+    rows = okr.read_table(str(p))
+    assert rows[0] == ["买家姓名", "订单号", "买家手机号"]
+    assert rows[1] == ["张三", "E1", "13800138000"]
+
+
+def test_read_table_detects_semicolon_delimiter(tmp_path):
+    p = tmp_path / "semi.csv"
+    p.write_text("买家姓名;订单号;买家手机号\n张三;E1;13800138000\n", encoding="utf-8")
+    rows = okr.read_table(str(p))
+    assert rows[0] == ["买家姓名", "订单号", "买家手机号"]
+    assert rows[1] == ["张三", "E1", "13800138000"]
+
+
+def test_read_table_comma_with_quoted_field(tmp_path):
+    """带引号的逗号字段不能被切断。"""
+    p = tmp_path / "quoted.csv"
+    p.write_text('买家姓名,备注,买家手机号\n张三,"上海,浦东",13800138000\n', encoding="utf-8")
+    rows = okr.read_table(str(p))
+    assert rows[1] == ["张三", "上海,浦东", "13800138000"]
+
+
+# ---------------------------------------------------------------------------
+# 新增：process_file 固定 xlsx 输出 + 源文件名 + 列原样
+# ---------------------------------------------------------------------------
+def test_process_file_always_xlsx_named_after_source_and_preserves_columns(tmp_path, monkeypatch):
+    p = tmp_path / "原始数据.csv"
+    p.write_text("买家姓名,订单号,买家手机号\n张三,E1,13800138000\n李四,E2,13900139000\n",
+                 encoding="utf-8-sig")
+    monkeypatch.setattr(okr, "match_phones", lambda phones: {
+        "13800138000": {"健康顾问": "王芳", "归属市场": "上海市场", "健康值": 100}
+    })
+    buf, stats, name = okr.process_file(str(p))
+    assert name == "原始数据.xlsx"
+    data = buf.read()
+    assert data[:2] == b"PK"
+
+    import openpyxl
+    wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
+    ws = wb.active
+    header = [c.value for c in ws[1]]
+    assert header == ["健康顾问", "归属市场", "健康值", "买家姓名", "订单号", "买家手机号"]
+    row2 = [c.value for c in ws[2]]
+    assert row2[:3] == ["王芳", "上海市场", 100]
+    assert row2[3:] == ["张三", "E1", "13800138000"]
+    row3 = [c.value for c in ws[3]]
+    assert row3[:3] == ["", "", ""]
+    assert row3[3:] == ["李四", "E2", "13900139000"]
+    wb.close()
+
+
+def test_process_file_xlsx_input_also_xlsx_output(tmp_path, monkeypatch):
+    """Excel 输入同样输出 xlsx，且文件名按源文件名。"""
+    import xlsxwriter
+    p = tmp_path / "月度报表.xlsx"
+    wb = xlsxwriter.Workbook(str(p))
+    ws = wb.add_worksheet("Sheet1")
+    ws.write_row(0, 0, ["买家姓名", "手机号"])
+    ws.write_row(1, 0, ["张三", "13800138000"])
+    wb.close()
+    monkeypatch.setattr(okr, "match_phones", lambda phones: {})
+    buf, stats, name = okr.process_file(str(p))
+    assert name == "月度报表.xlsx"
+    assert buf.read(2) == b"PK"
