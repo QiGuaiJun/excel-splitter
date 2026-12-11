@@ -109,7 +109,8 @@ def run_analysis():
     if task_key != "jfqjg":
         return jsonify({"ok": False, "msg": f"任务 {task_key} 尚未实现"}), 400
 
-    batch_no = _new_batch_no(task_key)
+    client_batch = (data.get("batch_no") or "").strip()[:64]
+    batch_no = client_batch or _new_batch_no(task_key)
     t0 = time.time()
 
     # 批次与进度用独立连接（autocommit），否则主事务未提交前前端轮询看不到进度

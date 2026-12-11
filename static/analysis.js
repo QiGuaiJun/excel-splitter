@@ -217,6 +217,39 @@
     return null;
   }
 
+  function makeBatchNo(taskKey){
+    const d = new Date();
+    const pad = n => String(n).padStart(2, "0");
+    const ts = `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    const rand = Math.random().toString(36).slice(2, 6);
+    return `${ts}-${taskKey}-${rand}`;
+  }
+
+  async function smoothFinishProgress(finalData){
+    if(!finalData || finalData.状态 !== "成功"){
+      if(finalData){ A.progress = finalData; renderProgress(); }
+      return;
+    }
+    const steps = ["源数据体检","加载规则","读取订单","匹配完成","清洗入库","写入结果","完成"];
+    const pcts = [12, 26, 44, 62, 78, 92, 100];
+    const curStep = (A.progress && A.progress.当前步骤) || "";
+    let idx = steps.indexOf(curStep);
+    if(idx < 0) idx = -1;
+    // 若后端极快完成导致中间步骤来不及被轮询捕获，平滑补演各阶段状态
+    for(let i = idx + 1; i < steps.length - 1; i++){
+      A.progress = {
+        ...finalData,
+        状态: "运行中",
+        当前步骤: steps[i],
+        进度: pcts[i],
+      };
+      renderProgress();
+      await new Promise(res => setTimeout(res, 110));
+    }
+    A.progress = finalData;
+    renderProgress();
+  }
+
   window.AN_run = async function(taskKey){
     const s = ($("anRangeStart")||{}).value || "";
     const e = ($("anRangeEnd")||{}).value || "";
@@ -226,36 +259,45 @@
     const btn = event && event.target;
     if(btn){ btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 分析中…'; }
 
-    // 先建一个「准备中」的本地进度，让用户立刻看到
-    A.progress = {时间区间: month, 当前步骤: "启动", 进度: 2, 状态: "运行中", 耗时秒: 0};
+    // 预先生成批次号并传给后端，确保运行期间轮询能实时读到该批次每一步进度
+    const curBatch = makeBatchNo(taskKey);
+    A.progress = {批次号: curBatch, 时间区间: month, 当前步骤: "源数据体检", 进度: 5, 状态: "运行中", 耗时秒: 0};
     renderProgress();
     stopPoll();
-    let curBatch = "";
     pollTimer = setInterval(async ()=>{
       const p = await pollOnce(curBatch);
       if(p && (p.状态 === "成功" || p.状态 === "失败")) stopPoll();
-    }, 800);
+    }, 300);
 
     try{
       const r = await fetch("/api/analysis/run", {
         method:"POST",
         headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({task_key: taskKey, month})
+        body: JSON.stringify({task_key: taskKey, month, batch_no: curBatch})
       });
       const j = await r.json();
-      // 接口返回是 {ok, data:{batch_no,...}}，批次号在 data 里，不在顶层
-      if(j.data && j.data.batch_no) curBatch = j.data.batch_no;
+      stopPoll();
+      const batchNo = (j.data && j.data.batch_no) || j.batch_no || curBatch;
       if(j.ok){
         A.curTask = taskKey;
         A.curRangeStart = s; A.curRangeEnd = e;
         A.stats = j.data.stats;
-        A.lastBatch = j.data.batch_no;
+        A.lastBatch = batchNo;
         A.snapshot = j.data.snapshot;
-        if(j.data.batch_no) await pollOnce(j.data.batch_no);
+        let finalP = null;
+        try{
+          const pr = await fetch(`/api/analysis/progress?batch=${encodeURIComponent(batchNo)}`);
+          const pj = await pr.json();
+          if(pj.ok) finalP = pj.data;
+        }catch(_e){}
+        await smoothFinishProgress(finalP || {
+          批次号: batchNo, 时间区间: month, 当前步骤: "完成", 进度: 100,
+          状态: "成功", 耗时秒: j.data.elapsed_sec || 0, 规则快照: j.data.snapshot || ""
+        });
         toast(`分析完成：共 ${j.data.rows} 单 · 耗时 ${j.data.elapsed_sec}s`, "ok");
         await loadResult();
       } else {
-        if(j.batch_no) await pollOnce(j.batch_no);
+        await pollOnce(batchNo);
         toast(j.msg || "分析失败", "err");
       }
     }catch(e){ toast("网络错误："+e.message, "err"); }
