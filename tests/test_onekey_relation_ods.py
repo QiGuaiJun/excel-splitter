@@ -126,3 +126,27 @@ def test_ods_select_is_unfiltered():
     """用户口径：全部订单不过滤 → SQL 里不能出现状态/品类过滤条件。"""
     sql = " ".join(okr.ODS_SELECT.split())
     assert "WHERE" not in sql.upper(), "读库 SQL 不应带 WHERE 过滤: %s" % sql
+
+
+# ---------------------------------------------------------------------------
+# 下载明细字段必须与积分加钱购的输出字段统一（用户 2026-12-11）
+# ---------------------------------------------------------------------------
+def test_export_columns_match_jfqjg_output():
+    """一键关系下载明细的列 = 积分加钱购 OUTPUT_COLUMNS，同序同名同数量。"""
+    from api.analysis import OUTPUT_COLUMNS
+
+    assert [h for h, _ in okr.EXPORT_COLUMNS] == OUTPUT_COLUMNS
+
+
+def test_export_amount_column_uses_jfqjg_name():
+    """金额列对外叫「商品实际成交金额」（jfqjg 口径），源字段是库里的 订单成交金额。"""
+    mapping = dict(okr.EXPORT_COLUMNS)
+    assert mapping["商品实际成交金额"] == "订单成交金额"
+
+
+def test_export_does_not_leak_extra_columns():
+    """不能多出 jfqjg 没有的列（订单状态/匹配层/来源手机号等仅内部追溯）。"""
+    from api.analysis import OUTPUT_COLUMNS
+
+    extra = set(h for h, _ in okr.EXPORT_COLUMNS) - set(OUTPUT_COLUMNS)
+    assert extra == set(), "下载多出了列: %s" % extra

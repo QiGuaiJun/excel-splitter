@@ -559,37 +559,43 @@ def process_file(path, source_name=None):
     return buf, stats, download_name
 
 
-# 导出列：三列结论放最左，其后是订单本身的字段（用户口径：三列在最左，其余原样）。
+# 导出列必须与积分加钱购的输出列**完全一致**（用户 2026-12-11：
+# 「下载明细字段需要和积分加钱购的输出字段保持统一」）。
+# 这里以左值为对外列名（= api.analysis.OUTPUT_COLUMNS 的每一项），
+# 右值为本表里的实际字段名（金额在结果表里叫 订单成交金额）。
+# 顺序也照抄 jfqjg：三列结论不在最左，而是 健康值/健康值原因 收尾。
 EXPORT_COLUMNS = [
     ("健康顾问", "健康顾问"),
     ("归属市场", "归属市场"),
-    ("健康值", "健康值"),
-    ("健康值原因", "健康值原因"),
     ("订单号", "订单号"),
     ("商品名称", "商品名称"),
-    ("订单状态", "订单状态"),
     ("订单创建时间", "订单创建时间"),
     ("买家姓名", "买家姓名"),
     ("买家手机号", "买家手机号"),
-    ("来源手机号", "来源手机号"),
-    ("购买属性", "购买属性"),
-    ("匹配层", "匹配层"),
-    ("商品数量", "商品数量"),
-    ("订单成交金额", "订单成交金额"),
     ("订单抵用积分数", "订单抵用积分数"),
+    ("商品实际成交金额", "订单成交金额"),
+    ("购买属性", "购买属性"),
+    ("健康值", "健康值"),
+    ("健康值原因", "健康值原因"),
 ]
 
 
 def export_result_xlsx(cur, batch_no, max_rows=500000):
     """从 ads_onekey_relation_result 按批次导出 xlsx（流式，全量入库产物）。
 
-    返回 (BytesIO, 行数)。下载即「结果表这一批的导出」，与落库内容一致。
+    列与排序都对齐积分加钱购的 /analysis/download：
+    - 列：api.analysis.OUTPUT_COLUMNS（12 列，健康值/健康值原因 收尾）；
+    - 排序：健康顾问, 订单号；
+    - 金额：去尾零（trim_amount），与 jfqjg 下载值一致。
+    返回 (BytesIO, 行数)。
     """
+    from api.analysis import trim_amount
+
     header = [h for h, _ in EXPORT_COLUMNS]
     fields = ", ".join("`%s`" % f for _, f in EXPORT_COLUMNS)
     cur.execute(
         "SELECT %s FROM ads_onekey_relation_result WHERE 批次号=%%s "
-        "ORDER BY 订单号, id LIMIT %%s" % fields, (batch_no, max_rows))
+        "ORDER BY 健康顾问, 订单号 LIMIT %%s" % fields, (batch_no, max_rows))
     rows = cur.fetchall()
 
     bio = io.BytesIO()
@@ -599,8 +605,16 @@ def export_result_xlsx(cur, batch_no, max_rows=500000):
     for j, h in enumerate(header):
         ws.write(0, j, h)
     for i, rec in enumerate(rows, 1):
-        for j, (_, f) in enumerate(EXPORT_COLUMNS):
+        for j, (col, f) in enumerate(EXPORT_COLUMNS):
             v = rec.get(f)
+            if col == "商品实际成交金额":
+                # 与 jfqjg 下载一致：金额去尾零（9.90 -> 9.9，9.00 -> 9）
+                txt = trim_amount(v)
+                try:
+                    ws.write_number(i, j, float(txt))
+                except ValueError:
+                    ws.write_string(i, j, txt)
+                continue
             if v is None:
                 ws.write_string(i, j, "")
             elif isinstance(v, (int, float)) and not isinstance(v, bool):

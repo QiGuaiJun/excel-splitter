@@ -471,7 +471,7 @@
           <div class="an-stat err"><div class="n">${j.not_found||0}</div><div class="l">未找到</div></div>
           <div class="an-stat"><div class="n">${j.elapsed_sec||0}s</div><div class="l">耗时</div></div>
         </div>
-        <p style="color:var(--sub);font-size:13px;margin-bottom:14px">数据源：订单库全量（不过滤状态/品类）。最左三列：健康顾问 / 归属市场 / 健康值。批次：${esc(j.batch||'')}</p>
+        <p style="color:var(--sub);font-size:13px;margin-bottom:14px">数据源：订单库全量（不过滤状态/品类）。下载明细的字段与积分加钱购一致（12 列，健康值/健康值原因 收尾）。批次：${esc(j.batch||'')}</p>
         <button class="btn btn-primary an-ok-download" onclick="OK_download()">⬇ 下载结果（xlsx）</button>
       </div>`;
     }catch(e){
