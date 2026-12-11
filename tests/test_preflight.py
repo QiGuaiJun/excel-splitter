@@ -63,6 +63,42 @@ def test_c1_flags_os_path_join_variant(tmp_path):
     assert len(hits) == 1
 
 
+def test_c1_ignores_mention_in_comment(tmp_path):
+    """注释里提到 tmp 脚本只是说明文档，不是依赖（data-converter 的真实情况）。"""
+    _write(tmp_path, "services/x.py",
+           '''
+           # 治理由 excel-splitter 侧的 tmp/_govern_person.py 负责，本模块只落待治理日志。
+           def f():
+               return 1
+           ''')
+    assert preflight.check_prod_depends_on_tmp(str(tmp_path)) == []
+
+
+def test_c1_ignores_mention_in_docstring(tmp_path):
+    _write(tmp_path, "services/x.py",
+           '''
+           """本模块不跑治理，治理在 tmp/_govern_person.py。"""
+
+           def f():
+               return 1
+           ''')
+    assert preflight.check_prod_depends_on_tmp(str(tmp_path)) == []
+
+
+def test_c1_still_flags_real_module_level_string(tmp_path):
+    """真正的路径常量在字符串里，必须继续报。"""
+    _write(tmp_path, "services/x.py",
+           '''
+           """模块说明。"""
+           GOVERN = r"D:\\P\\excel-splitter\\tmp\\_govern_person.py"
+
+           def f():
+               return GOVERN
+           ''')
+    hits = preflight.check_prod_depends_on_tmp(str(tmp_path))
+    assert len(hits) == 1
+
+
 # ---------------------------------------------------------------------------
 # C2 同语义函数只许有一份实现（复制粘贴式漂移）
 # ---------------------------------------------------------------------------

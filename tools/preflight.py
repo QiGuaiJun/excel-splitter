@@ -85,8 +85,54 @@ _TMP_SCRIPT_RE = re.compile(r'tmp[\\/](_[A-Za-z0-9_]+\.py)')
 _TMP_JOIN_RE = re.compile(r'["\']tmp["\']\s*,\s*["\'](_[A-Za-z0-9_]+\.py)["\']')
 
 
+def _strip_comments_and_docstrings(text):
+    """只去掉注释与 docstring，保留所有普通字符串字面量。
+
+    为什么必须区分：真实依赖恰恰写在字符串字面量里
+    （`GOVERN = r"...\\tmp\\_govern_person.py"`），删掉字符串就漏报了。
+    而 data-converter 的 server.py 在**注释**里提到 tmp/_govern_person.py
+    （「治理由那一侧负责」），那是文档，不该报。
+    解析失败就返回原文（宁可多报也不漏报）。
+    """
+    import io
+    import tokenize
+
+    # 先用 AST 找 docstring 所在的行，这些行整行抹掉
+    doc_lines = set()
+    try:
+        tree = ast.parse(text)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef,
+                                 ast.ClassDef)):
+                body = getattr(node, "body", None)
+                if body and isinstance(body[0], ast.Expr) and isinstance(
+                        getattr(body[0], "value", None), ast.Constant) and isinstance(
+                        body[0].value.value, str):
+                    node_start = body[0].lineno - 1
+                    node_end = getattr(body[0], "end_lineno", body[0].lineno)
+                    doc_lines.update(range(node_start, node_end))
+    except SyntaxError:
+        return text
+
+    lines = text.splitlines(keepends=True)
+    for i in doc_lines:
+        if 0 <= i < len(lines):
+            lines[i] = " " * len(lines[i].rstrip("\r\n")) + lines[i][len(lines[i].rstrip("\r\n")):]
+    # 再把注释抹掉（保留换行，行号不变）
+    out = []
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO("".join(lines)).readline):
+            if tok.type == tokenize.COMMENT:
+                out.append(" " * len(tok.string))
+            else:
+                out.append(tok.string)
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return "".join(lines)
+    return "".join(out)
+
+
 def check_prod_depends_on_tmp(root):
-    """生产代码里出现 tmp/_xxx.py 即报。
+    """生产代码里出现 tmp/_xxx.py 即报（只认代码，不认注释/docstring）。
 
     匹配两种写法：反斜杠字面量路径、os.path.join(BASE, "tmp", "_x.py")。
     """
@@ -94,12 +140,12 @@ def check_prod_depends_on_tmp(root):
     for path in iter_sources(root):
         if not path.lower().endswith(".py"):
             continue
-        text = _read(path)
-        for regex, group in ((_TMP_SCRIPT_RE, 1), (_TMP_JOIN_RE, 1)):
+        text = _strip_comments_and_docstrings(_read(path))
+        for regex in (_TMP_SCRIPT_RE, _TMP_JOIN_RE):
             for m in regex.finditer(text):
                 line_no = text[:m.start()].count("\n") + 1
                 hits.append("%s:%d 依赖 tmp/%s（tmp/* 不进版本库，换个机器就缺文件）"
-                            % (_rel(root, path), line_no, m.group(group)))
+                            % (_rel(root, path), line_no, m.group(1)))
     return hits
 
 
