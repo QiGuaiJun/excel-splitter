@@ -221,7 +221,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
 <link rel="stylesheet" href="/static/exceptions.css?v=apple2">
 <link rel="stylesheet" href="/static/quickentry.css?v=apple1">
 <link rel="stylesheet" href="/static/roster_audit.css?v=apple1">
-<link rel="stylesheet" href="/static/home.css?v=apple4">
+<link rel="stylesheet" href="/static/home.css?v=apple5">
 </head>
 <body>
 <div class="app">
@@ -612,6 +612,7 @@ function updateIntro(){
   intro.style.display=distIntro?"":"none";
   const tb=$("topbar"); if(tb) tb.style.display=(distIntro||isHome)?"none":"flex";
   const ft=document.querySelector(".footer"); if(ft) ft.style.display=isHome?"none":"flex";
+  const st=document.querySelector(".stage"); if(st) st.classList.toggle("home-full", isHome);
 }
 function toggleTpl(){
   const bar=$("tplbar"), arrow=$("tplArrow"); if(!bar) return;
