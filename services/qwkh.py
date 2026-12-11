@@ -22,6 +22,7 @@ import openpyxl
 import pandas as pd
 
 from db.memberworkbench import get_mw_connection
+from services import srcpaths
 from services.fast_excel import (
     HAS_XLSXWRITER,
     _cell_to_str,
@@ -43,9 +44,11 @@ def _file_sig(path: str):
         return None
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC_DIR = r"D:\工作\森宇\资源文件\会员数据导入\企业微信"
-ROSTER_PATH = r"D:\工作\森宇\资源文件\人员花名册\花名册主表\员工花名册.xlsx"
-STORE_PATH = r"D:\工作\森宇\资源文件\人员花名册\花名册主表\商品分类字典表.xlsx"
+# 源路径统一由 services.srcpaths 解析（以前这里硬编码三个绝对路径，
+# 与源目录配置各存一份，是「同一信息多个出处」的典型）。
+SRC_DIR = srcpaths.member_source("企业微信")
+ROSTER_PATH = srcpaths.source_path("员工花名册.xlsx")
+STORE_PATH = srcpaths.source_path("商品分类字典表.xlsx")
 CONFIG_PATH = os.path.join(BASE_DIR, "configs", "企微客户添加.json")
 
 SHEET = "客户列表"

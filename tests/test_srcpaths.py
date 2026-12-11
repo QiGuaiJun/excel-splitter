@@ -61,6 +61,31 @@ def test_roster_source_is_employee_roster(tmp_path):
     assert srcpaths.roster_source(cfg).endswith("员工花名册.xlsx")
 
 
+def test_member_source_reads_config(tmp_path):
+    """会员数据导入下的目录也走配置，不再硬编码（原 services/qwkh.py:46-48）。"""
+    cfg = _cfg(tmp_path, 会员数据导入根目录=r"D:\some\member")
+    got = srcpaths.member_source("企业微信", cfg)
+    assert got == os.path.join(r"D:\some\member", "企业微信")
+
+
+def test_member_source_falls_back_without_config(tmp_path):
+    got = srcpaths.member_source("企业微信", str(tmp_path / "nope.json"))
+    assert got.endswith("企业微信")
+    assert "会员数据导入" in got
+
+
+def test_qwkh_paths_match_hardcoded_defaults():
+    """qwkh 的三个路径解析结果必须与历史硬编码值一致（行为不变）。"""
+    from services import qwkh
+
+    assert qwkh.SRC_DIR.endswith(r"会员数据导入\企业微信")
+    assert qwkh.ROSTER_PATH.endswith("员工花名册.xlsx")
+    assert qwkh.STORE_PATH.endswith("商品分类字典表.xlsx")
+    assert os.path.exists(qwkh.SRC_DIR)
+    assert os.path.exists(qwkh.ROSTER_PATH)
+    assert os.path.exists(qwkh.STORE_PATH)
+
+
 def test_only_one_definition_in_repo():
     """全仓只允许 services/srcpaths.py 一处解析源目录。
 

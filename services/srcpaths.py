@@ -18,6 +18,7 @@ CONFIG_PATH = r"D:\ProjectDevelopment\源目录配置.json"
 
 # 配置文件读不到时的兜底（与历史行为保持一致，不改变默认可用性）
 _DEFAULT_ROOT = r"D:\工作\森宇\资源文件\人员花名册"
+_DEFAULT_MEMBER_ROOT = r"D:\工作\森宇\资源文件\会员数据导入"
 _ROSTER_NAME = "员工花名册.xlsx"
 
 
@@ -52,3 +53,15 @@ def source_path(filename: str = _ROSTER_NAME, config_path: str | None = None) ->
 def roster_source(config_path: str | None = None) -> str:
     """员工花名册.xlsx 的路径（历史 API，语义等同 source_path()）。"""
     return source_path(_ROSTER_NAME, config_path)
+
+
+def member_source(filename: str, config_path: str | None = None) -> str:
+    """会员数据导入下某个文件的路径（如 企业微信 目录）。
+
+    以前 services/qwkh.py:46-48 直接硬编码了三个绝对路径
+    （SRC_DIR / ROSTER_PATH / STORE_PATH），与配置各存一份 —— 典型的多出处。
+    这里统一走配置，配置缺键时回落到历史默认值，保证行为不变。
+    """
+    cfg = load_config(config_path)
+    root = cfg.get("会员数据导入根目录") or _DEFAULT_MEMBER_ROOT
+    return os.path.join(root, filename)
