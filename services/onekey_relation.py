@@ -192,10 +192,11 @@ def _health_from_ticket(t, roster_by_name, status_by_name, status_by_name_market
 
 
 def match_phones(phones):
-    """批量匹配：{手机号: {健康顾问,归属市场,健康值,健康值原因}}。
+    """批量匹配：{手机号: {健康顾问,归属市场,健康值,健康值原因,匹配层}}。
 
     三层优先级 ads > 花名册 > 小票（用户 2026-12-10 三点口径）。
     ads 取最近一笔；花名册按 jfqjg 自购口径现算；小票按 jfqjg 顾客口径现算。
+    匹配层 只用于落库追溯（值：ads / 花名册 / 小票），不参与匹配计算。
     """
     uniq = list(dict.fromkeys(p for p in phones if p))
     if not uniq:
@@ -220,6 +221,7 @@ def match_phones(phones):
                             "归属市场": r["归属市场"] or "",
                             "健康值": r["健康值"],
                             "健康值原因": r.get("健康值原因") or "",
+                            "匹配层": "ads",
                         }
 
             # 剩余未命中号 → 花名册 / 小票
@@ -245,10 +247,12 @@ def match_phones(phones):
                 for p in missing:
                     if roster.get(p):
                         result[p] = _health_from_roster(roster[p])
+                        result[p]["匹配层"] = "花名册"
                     elif ticket.get(p):
                         result[p] = _health_from_ticket(
                             ticket[p], roster_by_name, status_by_name,
                             status_by_name_market, dept_by_name)
+                        result[p]["匹配层"] = "小票"
     finally:
         conn.close()
     return result
@@ -288,6 +292,156 @@ def augment_rows(rows, matched):
         "not_found": len(new_rows) - matched_cnt,
     }
     return new_header, new_rows, stats
+
+
+# ---------------------------------------------------------------------------
+# 读 ods 全量订单 → 匹配 → 结果表行（用户 m13802/m13804/m13806 口径）
+# ---------------------------------------------------------------------------
+# 一键关系读库时只看这两列手机号（ods_youzan_order 里本来也只有这两列；
+# 导出文件还多「分销员手机号/专属导购手机号」，那两列没入库，改读库后取不到）。
+ODS_PHONE_COLS = ("买家手机号", "收货人手机号")
+
+ODS_SELECT = """
+    SELECT 订单号, 商品名称, 订单状态, 订单创建时间, 买家姓名,
+           买家手机号, 收货人手机号, 订单抵用积分数, 商品实际成交金额,
+           商品数量, 订单商品总件数
+    FROM ods_youzan_order
+    ORDER BY 订单号, id
+"""
+
+
+def load_ods_orders(cur):
+    """读出 ods_youzan_order 全部订单行（不过滤状态/品类，用户口径）。"""
+    cur.execute(ODS_SELECT)
+    return list(cur.fetchall())
+
+
+def _phones_of_order(rec):
+    """从一笔订单行里取候选手机号（买家优先，收货人次之，去重保序）。"""
+    found = []
+    for col in ODS_PHONE_COLS:
+        raw = rec.get(col)
+        if raw is None:
+            continue
+        for m in PHONE_RE.findall(str(raw)):
+            if m not in found:
+                found.append(m)
+    return found
+
+
+def build_result_rows(orders, matched, batch_no, task_key="okrel"):
+    """把 ods 订单行 + 匹配结果组装成 ads_onekey_relation_result 的行（list[dict]）。
+
+    - 一行 = 一笔订单商品行（ods 里同订单可能多行商品，商品不同各自成行；
+      同订单同商品在 ods 内实测无重复，因此 (订单号,商品名称) 可做唯一键）。
+    - 匹配不到的行也保留（用户口径：订单全部保留、不过滤），三列留空、健康值 0。
+    - 3 列取自「买家手机号优先、收货人次之」第一个能匹配到库的号。
+    """
+    rows = []
+    for rec in orders:
+        hit = None
+        hit_phone = ""
+        for p in _phones_of_order(rec):
+            if p in matched:
+                hit = matched[p]
+                hit_phone = p
+                break
+        buyer_phone = ""
+        for m in PHONE_RE.findall(str(rec.get("买家手机号") or "")):
+            buyer_phone = m
+            break
+        rows.append({
+            "任务ID": task_key,
+            "批次号": batch_no,
+            "时间区间": "全部",
+            "健康值": int(hit["健康值"]) if hit else 0,
+            "健康值原因": ((hit.get("健康值原因") or "") if hit else "无法归属")[:1000],
+            "是否人工干预": 0,
+            "订单号": rec.get("订单号") or "",
+            "健康顾问": (hit.get("健康顾问") or "") if hit else "",
+            "归属市场": (hit.get("归属市场") or "") if hit else "",
+            "购买属性": _purchase_attr(hit),
+            "买家姓名": rec.get("买家姓名") or "",
+            "人员编码": "",
+            "买家手机号": buyer_phone,
+            "商品数量": str(rec.get("商品数量") or ""),
+            "订单创建时间": rec.get("订单创建时间"),
+            "订单成交金额": rec.get("商品实际成交金额") or 0,
+            "商品名称": rec.get("商品名称") or "",
+            "订单抵用积分数": int(rec.get("订单抵用积分数") or 0),
+            "渠道": "",
+            "订单状态": rec.get("订单状态") or "",
+            "来源手机号": hit_phone,
+            "匹配层": (hit.get("匹配层") or "") if hit else "",
+        })
+    return rows
+
+
+def _purchase_attr(hit):
+    """购买属性：花名册层=自购，其余=顾客；未命中留空。"""
+    if not hit:
+        return ""
+    return "自购" if hit.get("匹配层") == "花名册" else "顾客"
+
+
+INSERT_SQL = """
+    INSERT INTO ads_onekey_relation_result
+        (任务ID, 批次号, 时间区间, 健康值, 健康值原因, 是否人工干预, 订单号,
+         健康顾问, 归属市场, 购买属性, 买家姓名, 人员编码, 买家手机号,
+         商品数量, 订单创建时间, 订单成交金额, 商品名称, 订单抵用积分数,
+         渠道, 订单状态, 来源手机号, 匹配层)
+    VALUES (%(任务ID)s, %(批次号)s, %(时间区间)s, %(健康值)s, %(健康值原因)s,
+            %(是否人工干预)s, %(订单号)s, %(健康顾问)s, %(归属市场)s, %(购买属性)s,
+            %(买家姓名)s, %(人员编码)s, %(买家手机号)s, %(商品数量)s,
+            %(订单创建时间)s, %(订单成交金额)s, %(商品名称)s, %(订单抵用积分数)s,
+            %(渠道)s, %(订单状态)s, %(来源手机号)s, %(匹配层)s)
+    ON DUPLICATE KEY UPDATE
+        批次号=VALUES(批次号), 时间区间=VALUES(时间区间), 健康值=VALUES(健康值),
+        健康值原因=VALUES(健康值原因), 健康顾问=VALUES(健康顾问),
+        归属市场=VALUES(归属市场), 购买属性=VALUES(购买属性),
+        买家姓名=VALUES(买家姓名), 买家手机号=VALUES(买家手机号),
+        商品数量=VALUES(商品数量), 订单创建时间=VALUES(订单创建时间),
+        订单成交金额=VALUES(订单成交金额), 商品名称=VALUES(商品名称),
+        订单抵用积分数=VALUES(订单抵用积分数), 订单状态=VALUES(订单状态),
+        来源手机号=VALUES(来源手机号), 匹配层=VALUES(匹配层)
+"""
+
+
+def write_result_rows(cur, rows, chunk=500):
+    """批量 upsert 到 ads_onekey_relation_result。调用方负责事务。"""
+    for i in range(0, len(rows), chunk):
+        cur.executemany(INSERT_SQL, rows[i:i + chunk])
+    return len(rows)
+
+
+def run_from_ods(conn, batch_no, task_key="okrel"):
+    """一键关系主流程：读 ods 全量 → 三层匹配 → 组装 → 写结果表。
+
+    返回 stats（rows/matched/not_found/orders）。
+    """
+    with conn.cursor() as cur:
+        orders = load_ods_orders(cur)
+        phones = []
+        seen = set()
+        for rec in orders:
+            for p in _phones_of_order(rec):
+                if p not in seen:
+                    seen.add(p)
+                    phones.append(p)
+        matched = match_phones(phones)
+        rows = build_result_rows(orders, matched, batch_no, task_key)
+        write_result_rows(cur, rows)
+    conn.commit()
+    hit = sum(1 for r in rows if r["健康顾问"] or r["健康值"])
+    return {
+        "rows": len(rows),
+        "matched": hit,
+        "not_found": len(rows) - hit,
+        "orders": len({r["订单号"] for r in rows}),
+        "phones": len(phones),
+        "phones_matched": len(matched),
+        "batch": batch_no,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -385,6 +539,9 @@ def process_file(path, source_name=None):
 
     始终输出 xlsx；文件名以原始数据源命名（去原扩展名 + .xlsx）。
     source_name 为上传时的原始文件名（含扩展名），path 为落盘临时文件路径。
+
+    保留此函数供「上传文件」路径与历史单测使用；一键关系主流程已改为
+    run_from_ods + export_result_xlsx（读库直出）。
     """
     rows = read_table(path)
     all_phones = []
@@ -400,3 +557,78 @@ def process_file(path, source_name=None):
         stem = stem.replace(ch, "_")
     download_name = (stem or "一键关系结果") + ".xlsx"
     return buf, stats, download_name
+
+
+# 导出列：三列结论放最左，其后是订单本身的字段（用户口径：三列在最左，其余原样）。
+EXPORT_COLUMNS = [
+    ("健康顾问", "健康顾问"),
+    ("归属市场", "归属市场"),
+    ("健康值", "健康值"),
+    ("健康值原因", "健康值原因"),
+    ("订单号", "订单号"),
+    ("商品名称", "商品名称"),
+    ("订单状态", "订单状态"),
+    ("订单创建时间", "订单创建时间"),
+    ("买家姓名", "买家姓名"),
+    ("买家手机号", "买家手机号"),
+    ("来源手机号", "来源手机号"),
+    ("购买属性", "购买属性"),
+    ("匹配层", "匹配层"),
+    ("商品数量", "商品数量"),
+    ("订单成交金额", "订单成交金额"),
+    ("订单抵用积分数", "订单抵用积分数"),
+]
+
+
+def export_result_xlsx(cur, batch_no, max_rows=500000):
+    """从 ads_onekey_relation_result 按批次导出 xlsx（流式，全量入库产物）。
+
+    返回 (BytesIO, 行数)。下载即「结果表这一批的导出」，与落库内容一致。
+    """
+    header = [h for h, _ in EXPORT_COLUMNS]
+    fields = ", ".join("`%s`" % f for _, f in EXPORT_COLUMNS)
+    cur.execute(
+        "SELECT %s FROM ads_onekey_relation_result WHERE 批次号=%%s "
+        "ORDER BY 订单号, id LIMIT %%s" % fields, (batch_no, max_rows))
+    rows = cur.fetchall()
+
+    bio = io.BytesIO()
+    import xlsxwriter
+    wb = xlsxwriter.Workbook(bio, {"constant_memory": True})
+    ws = wb.add_worksheet("结果")
+    for j, h in enumerate(header):
+        ws.write(0, j, h)
+    for i, rec in enumerate(rows, 1):
+        for j, (_, f) in enumerate(EXPORT_COLUMNS):
+            v = rec.get(f)
+            if v is None:
+                ws.write_string(i, j, "")
+            elif isinstance(v, (int, float)) and not isinstance(v, bool):
+                ws.write_number(i, j, v)
+            else:
+                ws.write_string(i, j, str(v))
+    wb.close()
+    bio.seek(0)
+    return bio, len(rows)
+
+
+def result_batch_stats(cur, batch_no):
+    """结果表按批次统计（供 analyze 回传前端）。
+
+    注意：别名不能用 rows —— ROWS 是 MySQL 8 保留字（1064 语法错）。
+    """
+    cur.execute(
+        "SELECT COUNT(*) AS n_rows, COUNT(DISTINCT 订单号) AS n_orders, "
+        "       SUM(CASE WHEN 健康值 > 0 THEN 1 ELSE 0 END) AS n_matched "
+        "FROM ads_onekey_relation_result WHERE 批次号=%s", (batch_no,))
+    r = cur.fetchone() or {}
+    n_rows = int(r.get("n_rows") or 0)
+    matched = int(r.get("n_matched") or 0)
+    return {
+        "rows": n_rows,
+        "orders": int(r.get("n_orders") or 0),
+        "matched": matched,
+        "not_found": n_rows - matched,
+        "batch": batch_no,
+    }
+
