@@ -1,4 +1,4 @@
-/* 运行历史模块样式（Renault 设计系统） */
+/* 运行历史模块样式（Apple 设计系统） */
 
 .log-stats {
   display: grid;
@@ -9,19 +9,20 @@
 .stat-card {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: var(--rn-radius-none);
+  border-radius: 14px;
   padding: 20px;
   text-align: center;
-  box-shadow: none;
+  box-shadow: var(--shadow);
 }
 .stat-card.success { border-left: 3px solid var(--ok-bar); }
-.stat-card.failed { border-left: 3px solid var(--err); }
+.stat-card.failed { border-left: 3px solid var(--err-bar); }
 .stat-num {
+  font-family: var(--ap-font-display);
   font-size: 28px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ink);
   margin-bottom: 4px;
-  line-height: 1;
+  line-height: 1.1;
 }
 .stat-label {
   font-size: 13px;
@@ -37,25 +38,27 @@
 }
 .log-filter-tabs {
   display: flex;
-  gap: 6px;
-  background: transparent;
-  padding: 0;
+  gap: 4px;
+  background: rgba(0, 0, 0, 0.05);
+  padding: 4px;
+  border-radius: 10px;
 }
 .log-filter-tab {
   padding: 6px 16px;
-  border-radius: var(--rn-radius-pill);
+  border-radius: 7px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
-  color: var(--ink);
-  transition: background-color 0.15s, color 0.15s;
-  border: 1px solid var(--line-strong);
-  background: var(--panel);
+  color: var(--sub);
+  transition: all 0.18s;
+  border: none;
+  background: transparent;
 }
 .log-filter-tab.active {
-  background: var(--rn-color-surface-dark);
-  color: var(--rn-color-on-dark);
-  border-color: var(--rn-color-surface-dark);
+  background: var(--panel);
+  color: var(--primary-d);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 .log-refresh-btn {
   padding: 7px 14px;
@@ -65,10 +68,10 @@
 .log-list {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: var(--rn-radius-none);
+  border-radius: 14px;
   overflow-x: auto;
   overflow-y: hidden;
-  box-shadow: none;
+  box-shadow: var(--shadow);
 }
 .log-header {
   display: grid;
@@ -76,10 +79,10 @@
   gap: 12px;
   padding: 12px 16px;
   background: var(--surface);
-  border-bottom: 1px solid var(--line-strong);
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sub);
   align-items: center;
 }
 .log-header > div {
@@ -100,49 +103,48 @@
 }
 .log-row:hover { background: var(--surface); }
 .log-item:last-child .log-row { border-bottom: none; }
-.log-arrow { color: var(--sub); font-size: 11px; text-align: center; }
-.log-status .status-run { color: var(--blue); font-weight: 700; }
+.log-arrow { color: var(--faint); font-size: 11px; text-align: center; }
+.log-status .status-run { color: var(--primary); font-weight: 600; }
 
 /* 展开的批次详情 */
 .log-detail {
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
-  padding: 14px 16px 14px 28px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line-soft);
+  padding: 12px 16px 14px 28px;
 }
 .log-detail .ld-row { display: flex; gap: 12px; font-size: 12.5px; padding: 4px 0; }
-.log-detail .ld-k { width: 84px; color: var(--sub); flex: none; font-weight: 600; }
+.log-detail .ld-k { width: 84px; color: var(--faint); flex: none; }
 .log-detail .ld-v { color: var(--ink); word-break: break-all; }
-.log-detail .ld-v.err { color: var(--err-ink); }
+.log-detail .ld-v.err { color: var(--err); }
 .log-detail .ld-actions { display: flex; gap: 10px; margin-top: 10px; }
 .ld-btn {
   font-size: 12px;
-  color: var(--ink);
-  background: var(--panel);
-  border: 1px solid var(--line-strong);
+  color: var(--primary-d);
+  background: var(--primary-soft);
+  border: none;
   padding: 5px 12px;
-  border-radius: var(--rn-radius-xs);
-  font-weight: 700;
+  border-radius: var(--ap-radius-pill);
+  font-weight: 600;
   cursor: pointer;
   font-family: inherit;
   text-decoration: none;
 }
-.ld-btn:hover { background: var(--rn-color-surface-dark); color: var(--rn-color-on-dark); }
-.log-time { color: var(--sub); font-family: Consolas, monospace; font-size: 12.5px; }
-.log-source { font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ld-btn:hover { background: rgba(0, 113, 227, 0.15); }
+.log-time { color: var(--sub); font-family: var(--ap-font-mono); font-size: 12px; }
+.log-source { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .log-channel .channel-tag {
   display: inline-block;
-  padding: 2px 8px;
-  background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: var(--rn-radius-xs);
+  padding: 2px 9px;
+  background: var(--primary-soft);
+  color: var(--primary-d);
+  border-radius: var(--ap-radius-pill);
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight: 600;
 }
-.log-status .status-ok { color: var(--ok); font-weight: 700; }
-.log-status .status-err { color: var(--err-ink); font-weight: 700; }
-.log-rows { color: var(--rn-color-body); }
-.log-duration { color: var(--sub); font-family: Consolas, monospace; font-size: 12.5px; }
+.log-status .status-ok { color: var(--ok); font-weight: 600; }
+.log-status .status-err { color: var(--err); font-weight: 600; }
+.log-rows { color: var(--sub); }
+.log-duration { color: var(--faint); font-family: var(--ap-font-mono); font-size: 12px; }
 
 /* 分页 */
 .log-pagination:empty { display: none; }
@@ -154,15 +156,15 @@
   padding: 12px 16px;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: var(--rn-radius-none);
-  box-shadow: none;
+  border-radius: 14px;
+  box-shadow: var(--shadow);
 }
-.log-pagination .pg-info { font-size: 13px; color: var(--sub); font-weight: 600; }
+.log-pagination .pg-info { font-size: 13px; color: var(--sub); font-weight: 500; }
 .log-pagination .pg-controls { display: flex; align-items: center; gap: 8px; }
 .log-pagination .pg-size {
   padding: 6px 10px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--rn-radius-none);
+  border-radius: 8px;
   font-size: 12.5px;
   font-family: inherit;
   background: var(--panel);
@@ -185,13 +187,13 @@
 }
 .detail-item label {
   font-size: 12px;
-  color: var(--sub);
-  font-weight: 700;
+  color: var(--faint);
+  font-weight: 600;
 }
 .detail-item span {
   font-size: 14px;
   color: var(--ink);
-  font-weight: 400;
+  font-weight: 500;
 }
-.detail-item .status-ok { color: var(--ok); font-weight: 700; }
-.detail-item .status-err { color: var(--err-ink); font-weight: 700; }
+.detail-item .status-ok { color: var(--ok); }
+.detail-item .status-err { color: var(--err); }

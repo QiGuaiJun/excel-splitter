@@ -1,46 +1,46 @@
-/* 花名册变更记录（Renault 设计系统） */
-.audit-wrap{padding:24px 0;max-width:1200px;margin:0 auto}
+/* 花名册变更记录（Apple 设计系统） */
+.audit-wrap{padding:12px 0 28px;max-width:1200px;margin:0 auto}
 .audit-summary{display:flex;gap:14px;margin-bottom:20px;flex-wrap:wrap}
-.au-stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--rn-radius-none);padding:16px 20px;box-shadow:none;min-width:120px;display:flex;flex-direction:column;gap:6px}
-.au-stat b{font-size:28px;color:var(--ink);font-weight:700;line-height:0.95}
+.au-stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px 20px;box-shadow:var(--shadow);min-width:120px;display:flex;flex-direction:column;gap:5px}
+.au-stat b{font-family:var(--ap-font-display);font-size:26px;color:var(--ink);font-weight:600;line-height:1}
 .au-stat span{font-size:12px;color:var(--sub)}
-.au-stat.fail b{color:var(--err-ink)}
+.au-stat.fail b{color:var(--err)}
 .au-stat.wide{flex:1;min-width:220px;justify-content:center}
 .audit-toolbar{display:flex;gap:10px;align-items:center;margin-bottom:20px;flex-wrap:wrap}
-.audit-toolbar input[type=text]{flex:1;min-width:240px;padding:10px 13px;border:1px solid var(--line);border-bottom-color:var(--line-strong);border-radius:var(--rn-radius-none);font-size:13px;color:var(--ink);background:var(--panel)}
-.audit-toolbar select{padding:10px 12px;border:1px solid var(--line);border-bottom-color:var(--line-strong);border-radius:var(--rn-radius-none);font-size:13px;color:var(--ink);background:var(--panel)}
+.audit-toolbar input[type=text]{flex:1;min-width:240px;padding:10px 13px;border:1px solid var(--line-strong);border-radius:10px;font-size:13px;color:var(--ink);background:var(--panel)}
+.audit-toolbar select{padding:10px 12px;border:1px solid var(--line-strong);border-radius:10px;font-size:13px;color:var(--ink);background:var(--panel)}
 
 /* 卡片流：一人+一批次=一张卡 */
 .audit-cardlist{display:flex;flex-direction:column;gap:14px}
-.au-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--rn-radius-none);box-shadow:none;padding:18px 20px;transition:border-color .15s}
-.au-card:hover{border-color:var(--line-strong)}
-.au-card.fail{border-left:4px solid var(--err);background:var(--err-soft)}
+.au-card{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:18px 20px;transition:box-shadow .16s,border-color .16s}
+.au-card:hover{box-shadow:var(--ap-shadow-hover);border-color:var(--line-strong)}
+.au-card.fail{border-left:4px solid var(--err-bar);background:rgba(255,59,48,.03)}
 .au-card-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .au-card-id{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-.au-name{font-size:16px;font-weight:700;color:var(--ink)}
-.au-phone{font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums}
+.au-name{font-family:var(--ap-font-display);font-size:16px;font-weight:600;color:var(--ink)}
+.au-phone{font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
 .au-identity{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
-.au-identity span{font-size:12px;padding:3px 9px;border-radius:var(--rn-radius-xs);background:var(--surface);border:1px solid var(--line);color:var(--ink);white-space:nowrap}
-.au-identity .au-id-dept{background:var(--blue-soft);border-color:var(--blue);color:var(--blue-d);font-weight:700}
-.au-identity .au-id-status{background:var(--ok-soft);border-color:var(--ok-bar);color:var(--ok);font-weight:700}
-.au-identity .au-id-status.off{background:var(--gold-soft);border-color:var(--gold-bar);color:var(--gold);font-weight:700}
-.au-card-meta{font-size:12px;color:var(--sub);margin:8px 0 12px}
-.au-dot{margin:0 6px;color:var(--rn-color-stone)}
+.au-identity span{font-size:12px;padding:3px 10px;border-radius:var(--ap-radius-pill);background:var(--primary-soft);color:var(--sub);white-space:nowrap}
+.au-identity .au-id-dept{background:var(--primary-soft);color:var(--primary-d);font-weight:600}
+.au-identity .au-id-status{background:var(--ok-soft);color:var(--ok);font-weight:600}
+.au-identity .au-id-status.off{background:var(--gold-soft);color:var(--gold);font-weight:600}
+.au-card-meta{font-size:12px;color:var(--faint);margin:8px 0 12px}
+.au-dot{margin:0 6px;color:var(--line-strong)}
 .au-card-fields{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--line-soft)}
 .au-field{display:flex;align-items:baseline;gap:14px;font-size:13px}
-.au-fname{min-width:88px;color:var(--sub);font-weight:600;flex-shrink:0}
+.au-fname{min-width:88px;color:var(--sub);flex-shrink:0}
 .au-fval{color:var(--ink);line-height:1.6}
-.au-old{color:var(--faint);text-decoration:line-through;text-decoration-color:var(--rn-color-stone)}
-.au-arrow{color:var(--sub);margin:0 6px}
-.au-new{background:var(--primary);color:var(--on-primary);padding:2px 7px;border-radius:var(--rn-radius-xs);font-weight:700}
+.au-old{color:var(--faint);text-decoration:line-through;text-decoration-color:var(--line-strong)}
+.au-arrow{color:var(--faint);margin:0 6px}
+.au-new{background:var(--gold-soft);color:var(--gold);padding:2px 8px;border-radius:6px;font-weight:600}
 .au-sign{font-weight:700;margin-right:4px}
 .au-sign.plus{color:var(--ok)}
-.au-sign.minus{color:var(--err-ink)}
-.au-fail-reason{color:var(--err-ink);font-size:13px;padding:12px;margin-top:10px;background:var(--err-soft);border:1px solid var(--err);border-radius:var(--rn-radius-none)}
+.au-sign.minus{color:var(--err)}
+.au-fail-reason{color:var(--err);font-size:13px;padding:12px;margin-top:10px;background:var(--err-soft);border-radius:10px}
 
-.au-result{font-size:11px;padding:3px 10px;border-radius:var(--rn-radius-pill);background:var(--ok-soft);border:1px solid var(--ok-bar);color:var(--ok);white-space:nowrap;font-weight:700}
-.au-result.fail{background:var(--err-soft);border-color:var(--err);color:var(--err-ink)}
-.au-empty{color:var(--sub);padding:40px;text-align:center;font-size:13px;background:var(--surface);border:1px solid var(--line);border-radius:var(--rn-radius-none)}
+.au-result{font-size:11px;padding:3px 10px;border-radius:var(--ap-radius-pill);background:var(--ok-soft);color:var(--ok);white-space:nowrap;font-weight:600}
+.au-result.fail{background:var(--err-soft);color:var(--err)}
+.au-empty{color:var(--faint);font-style:italic;padding:40px;text-align:center;font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:16px}
 
 /* 分页条 */
 .au-pager{display:flex;justify-content:center;align-items:center;gap:14px;margin-top:22px}
