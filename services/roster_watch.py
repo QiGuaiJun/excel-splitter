@@ -17,9 +17,11 @@ import os
 import subprocess
 import sys
 
+from services import srcpaths
+
 sys.stdout.reconfigure(encoding="utf-8")
 
-GOVERN = r"D:\ProjectDevelopment\excel-splitter\tmp\_govern_person.py"
+GOVERN = r"D:\ProjectDevelopment\excel-splitter\scripts\govern_person.py"
 PY = sys.executable
 DB = dict(host="127.0.0.1", port=3306, user="root", password="123456",
           database="memberworkbench", charset="utf8mb4")
@@ -45,19 +47,6 @@ def check_pending():
             c.close()
     except Exception:
         return []
-
-
-def _source_path():
-    try:
-        cfg = json.load(open(r"D:\ProjectDevelopment\源目录配置.json", encoding="utf-8"))
-        root = cfg.get("根目录", r"D:\工作\森宇\资源文件\人员花名册")
-        sub = cfg.get("主表目录", "")
-        cand = os.path.join(root, sub, "员工花名册.xlsx") if sub else ""
-        if cand and os.path.exists(cand):
-            return cand
-        return os.path.join(root, "员工花名册.xlsx")
-    except Exception:
-        return r"D:\工作\森宇\资源文件\人员花名册\员工花名册.xlsx"
 
 
 def _is_stable(src, now=None):
@@ -126,7 +115,7 @@ def save_state(st, path=None):
 
 def tick(src=None, state_path=None, now=None):
     """单轮。src/state_path/now 可注入（测试用）。返回 status dict。"""
-    src = src or _source_path()
+    src = src or srcpaths.roster_source()
     now = now if now is not None else datetime.datetime.now().timestamp()
     ids = check_pending()
     if not ids:

@@ -7,28 +7,15 @@ import os, subprocess, sys, tempfile
 from flask import Blueprint, jsonify, request
 
 from services import ollama_client, quick_extract, quick_match, quick_ocr, quick_write
+from services import srcpaths
 
 bp = Blueprint("quickentry", __name__)
-GOVERN = r"D:\ProjectDevelopment\excel-splitter\tmp\_govern_person.py"
+GOVERN = r"D:\ProjectDevelopment\excel-splitter\scripts\govern_person.py"
 PY = sys.executable
 
-
-def _source_path():
-    """员工花名册.xlsx 路径：读统一配置（子目录优先、根目录兜底）。"""
-    try:
-        import json
-        cfg = json.load(open(r"D:\ProjectDevelopment\源目录配置.json", encoding="utf-8"))
-        root = cfg.get("根目录", r"D:\工作\森宇\资源文件\人员花名册")
-        sub = cfg.get("主表目录", "")
-        cand = os.path.join(root, sub, "员工花名册.xlsx") if sub else ""
-        if cand and os.path.exists(cand):
-            return cand
-        return os.path.join(root, "员工花名册.xlsx")
-    except Exception:
-        return r"D:\工作\森宇\资源文件\人员花名册\员工花名册.xlsx"
-
-
-SOURCE = _source_path()
+# 源文件路径统一由 services.srcpaths 解析（以前这里有一份 _source_path 副本，
+# 与 services/roster_watch.py 的副本只差一行 import，容易改一处漏一处）。
+SOURCE = srcpaths.roster_source()
 
 
 def _roster_rows():

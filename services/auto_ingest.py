@@ -24,7 +24,7 @@ import time
 sys.stdout.reconfigure(encoding="utf-8")
 
 CFG_PATH = r"D:\ProjectDevelopment\源目录配置.json"
-GOVERN = r"D:\ProjectDevelopment\excel-splitter\tmp\_govern_person.py"
+GOVERN = r"D:\ProjectDevelopment\excel-splitter\scripts\govern_person.py"
 PY = sys.executable
 IMG_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
 SCAN_SECONDS = 5
