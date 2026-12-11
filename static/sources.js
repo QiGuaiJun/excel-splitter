@@ -39,6 +39,8 @@
   // 注意：initName 用字符串惰性解析 —— 本文件先于 clean.js / calc.js / logs.js 加载，
   // 直接写 typeof CL_init === "function" 会在加载期恒为 false，导致模块永不初始化。
   const MODULES = {
+    home:       { title: "首页", navId: "navHome",
+                  initFn: () => loadHomeMetrics(), initName: null, showStepNav: false },
     sources:    { title: "数据采集 · 数据源状态", navId: "navSources",
                   initFn: () => loadWarehouseSources(), initName: null, showStepNav: false },
     quickentry: { title: "数据采集 · 快速录入", navId: "navSources",
@@ -92,6 +94,9 @@
 
     // 导航高亮
     document.querySelectorAll(".nav-item").forEach(el=>el.classList.remove("active"));
+    if(mod !== "distribute"){
+      document.querySelectorAll("#distSubSteps .sub-step").forEach(el=>el.classList.remove("active"));
+    }
     if(cfg && cfg.navId){
       $(cfg.navId)?.classList.add("active");
     }
@@ -147,6 +152,38 @@
   };
 
   /* ---------- 加载 ---------- */
+  /* ---------- 首页实时指标加载 ---------- */
+  async function loadHomeMetrics(){
+    const fmt = n => (typeof n === "number" ? n.toLocaleString() : "—");
+    try{
+      const [hRes, sRes] = await Promise.all([
+        fetch("/api/health").then(r=>r.json()).catch(()=>null),
+        fetch("/api/analysis/sources-overview").then(r=>r.json()).catch(()=>null),
+      ]);
+      if(sRes && sRes.ok && Array.isArray(sRes.data)){
+        const byTbl = {};
+        sRes.data.forEach(r => { byTbl[r.表名] = r; });
+        const p = byTbl.dim_person, t = byTbl.dim_ticket, g = byTbl.dim_goods_dict;
+        if($("hmPerson")) $("hmPerson").textContent = p ? fmt(p.行数) : "0";
+        if($("hmPersonSub")) $("hmPersonSub").textContent = (p && p.最新日期 && p.最新日期 !== "—") ? `更新至 ${p.最新日期}` : "人员主档表";
+        if($("hmTicket")) $("hmTicket").textContent = t ? fmt(t.行数) : "0";
+        if($("hmTicketSub")) $("hmTicketSub").textContent = (t && t.最新日期 && t.最新日期 !== "—") ? `更新至 ${t.最新日期}` : "线下会员小票";
+        if($("hmGoods")) $("hmGoods").textContent = g ? fmt(g.行数) : "0";
+        if($("hmGoodsSub")) $("hmGoodsSub").textContent = (g && g.最新日期 && g.最新日期 !== "—") ? `更新至 ${g.最新日期}` : "商品分类映射";
+      }
+      if(hRes && hRes.data){
+        const d = hRes.data;
+        const ev = $("hmEngine"), es = $("hmEngineSub");
+        if(ev){
+          ev.classList.remove("ok","warn","err");
+          if(!d.db){ ev.textContent = "数据库离线"; ev.classList.add("err"); if(es) es.textContent = "请检查 MySQL 3306"; }
+          else if(!d.data_converter){ ev.textContent = "单机就绪"; ev.classList.add("warn"); if(es) es.textContent = "MySQL 正常 · 监测服务未启动"; }
+          else { ev.textContent = "全部在线"; ev.classList.add("ok"); if(es) es.textContent = "MySQL 与监测服务正常"; }
+        }
+      }
+    }catch(e){}
+  }
+
   /* ---------- 数仓数据源展示（数据采集页） ---------- */
   async function loadWarehouseSources(){
     const wrap = $("srcPanelWrap");
@@ -340,6 +377,7 @@
     }
     document.querySelectorAll(".modal-mask").forEach(m=>m.addEventListener("click", closeModalOnMask));
     renderCollectSub();
+    goModule("home");
   }
 
   if(document.readyState === "loading"){

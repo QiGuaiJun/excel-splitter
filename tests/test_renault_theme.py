@@ -31,3 +31,9 @@ def test_index_loads_apple_design_tokens():
     tokens_resp = client.get("/static/design-tokens.css")
     assert tokens_resp.status_code == 200
     assert "#0071e3" in tokens_resp.get_data(as_text=True)
+
+    assert "/static/home.css" in html
+    assert 'data-module="home"' in html
+    home_css = client.get("/static/home.css")
+    assert home_css.status_code == 200
+    assert ".home-hero" in home_css.get_data(as_text=True)
