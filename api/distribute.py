@@ -93,23 +93,15 @@ def _cache_pop(file_id):
 # 路径常量
 # ----------------------------------------------------------------------------
 def _upload_dir() -> str:
-    """返回分发专用上传目录（项目根/uploads）。运行时由 app.py 注入；缺省时回退 BASE_DIR。"""
-    try:
-        from api.paths_config import UPLOAD_DIR  # 延迟导入避免循环
-        return UPLOAD_DIR
-    except ImportError:
-        from db.connection import BASE_DIR
-        return os.path.join(BASE_DIR, "uploads")
+    """返回分发专用上传目录（项目根/uploads）。"""
+    from api.paths_config import UPLOAD_DIR
+    return UPLOAD_DIR
 
 
 def _config_dir() -> str:
     """配置模板目录。"""
-    try:
-        from api.paths_config import CONFIG_DIR
-        return CONFIG_DIR
-    except ImportError:
-        from db.connection import BASE_DIR
-        return os.path.join(BASE_DIR, "configs")
+    from api.paths_config import CONFIG_DIR
+    return CONFIG_DIR
 
 
 # ----------------------------------------------------------------------------

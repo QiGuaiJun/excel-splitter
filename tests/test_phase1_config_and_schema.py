@@ -52,3 +52,14 @@ def test_memberworkbench_schema_contains_all_core_tables():
         "roster_snapshot",
     ):
         assert f"CREATE TABLE IF NOT EXISTS `{tbl}`" in sql
+
+
+def test_no_legacy_3307_modules_remain():
+    """废弃的 3307 双轨模块（sources/collect/logs/dao/connection）应已彻底清理。"""
+    removed = [
+        "api/sources.py", "api/collect.py", "api/logs.py",
+        "db/connection.py", "db/dao.py", "db/init_db.py", "db/schema.sql",
+    ]
+    for rel in removed:
+        assert not (ROOT / rel).exists(), f"废弃文件仍存在：{rel}"
+

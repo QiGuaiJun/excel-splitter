@@ -12,7 +12,7 @@ import json
 import os
 from pathlib import Path
 
-from db.connection import BASE_DIR
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # 项目内核心目录（全部相对当前仓库根目录）
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")

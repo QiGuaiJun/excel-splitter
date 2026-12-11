@@ -7,7 +7,6 @@ import pytest
 from openpyxl import Workbook
 
 from app import _col_meta, _excel_row_number, _is_multi_value, _safe_filename, _sheet_to_df, _to_num
-from api.collect import _inspect_csv, _inspect_xlsx, inspect_excel
 
 
 # ----------------------------------------------------------------------------
@@ -149,34 +148,3 @@ class TestColMeta:
         meta = _col_meta(["x"], df)
         assert meta["x"]["numeric"] is False
         assert meta["x"]["measure"] is False
-
-
-# ----------------------------------------------------------------------------
-# inspect_excel / _inspect_csv / _inspect_xlsx 入口
-# ----------------------------------------------------------------------------
-class TestInspectExcel:
-    def test_xlsx_returns_sheet_list(self, workbook_path):
-        info = inspect_excel(workbook_path)
-        names = [s["name"] for s in info["sheets"]]
-        assert names == ["明细", "说明"]
-        # 不严格断言 total_rows：openpyxl read_only 模式下 max_row
-        # 会把尾部空 sheet 也算大，已知小毛病（app.py 主流程用 100 行空行终止规避）
-        assert info["total_rows"] >= 2
-        # 但每个 sheet 的 columns 必须正确
-        cols_by_sheet = {s["name"]: s["columns"] for s in info["sheets"]}
-        assert cols_by_sheet["明细"] == ["市场", "顾问", "订单号", "金额"]
-
-    def test_csv_basic(self, tmp_path):
-        path = str(tmp_path / "x.csv")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("市场,顾问\n义乌,王\n金华,李\n")
-        info = inspect_excel(path)
-        assert info["total_rows"] == 2
-        assert info["sheets"][0]["columns"] == ["市场", "顾问"]
-
-    def test_empty_csv(self, tmp_path):
-        path = str(tmp_path / "empty.csv")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("")
-        info = inspect_excel(path)
-        assert info["total_rows"] == 0
