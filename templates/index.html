@@ -216,7 +216,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
 </style>
 <link rel="stylesheet" href="/static/sources.css?v=apple1">
 <link rel="stylesheet" href="/static/logs.css?v=apple2">
-<link rel="stylesheet" href="/static/analysis.css?v=apple2">
+<link rel="stylesheet" href="/static/analysis.css?v=apple3">
 <link rel="stylesheet" href="/static/analysis-progress.css?v=apple1">
 <link rel="stylesheet" href="/static/exceptions.css?v=apple2">
 <link rel="stylesheet" href="/static/quickentry.css?v=apple1">
@@ -484,11 +484,17 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
       <!-- 分析清单 -->
       <section class="panel" data-module="analysis">
         <div class="an-rangebar">
-          <span class="an-range-label">时间区间</span>
-          <input type="month" id="anRangeStart" class="an-range-input">
-          <span class="an-range-sep">至</span>
-          <input type="month" id="anRangeEnd" class="an-range-input">
-          <button class="btn btn-ghost an-range-now" onclick="AN_thisMonth()">本月</button>
+          <span class="an-range-label"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><rect x="3" y="4.5" width="18" height="16.5" rx="3" stroke="var(--primary)" stroke-width="1.8"/><path d="M8 2.5v4M16 2.5v4M3 9.5h18" stroke="var(--primary)" stroke-width="1.8" stroke-linecap="round"/></svg>时间区间</span>
+          <div class="an-range-group">
+            <input type="month" id="anRangeStart" class="an-range-input" aria-label="开始月份">
+            <span class="an-range-sep">→</span>
+            <input type="month" id="anRangeEnd" class="an-range-input" aria-label="结束月份">
+          </div>
+          <div class="an-range-presets">
+            <button class="an-preset-btn" type="button" onclick="AN_thisMonth()">本月</button>
+            <button class="an-preset-btn" type="button" onclick="AN_setPreset('prev')">上月</button>
+            <button class="an-preset-btn" type="button" onclick="AN_setPreset('3m')">近 3 月</button>
+          </div>
         </div>
         <div class="an-syncbar" id="anSyncBar"></div>
         <div id="anProgress"></div>
@@ -1390,7 +1396,7 @@ renderNav();
 </div>
 <script src="/static/sources.js"></script>
 <script src="/static/logs.js"></script>
-<script src="/static/analysis.js?v=20261211b"></script>
+<script src="/static/analysis.js?v=20261211c"></script>
 <script src="/static/exceptions.js?v=20261211b"></script>
 <script src="/static/quickentry.js"></script>
 <script src="/static/roster_audit.js?v=20261208b"></script>

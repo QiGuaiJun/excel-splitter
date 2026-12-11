@@ -160,6 +160,21 @@
     $("anRangeStart").value = m;
     $("anRangeEnd").value = m;
   };
+  window.AN_setPreset = function(mode){
+    const pad = n=>String(n).padStart(2,"0");
+    const fmt = d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}`;
+    const now = new Date();
+    if(mode === "prev"){
+      const p = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const m = fmt(p);
+      A.curRangeStart = m; A.curRangeEnd = m;
+      $("anRangeStart").value = m; $("anRangeEnd").value = m;
+    } else if(mode === "3m"){
+      const st = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+      A.curRangeStart = fmt(st); A.curRangeEnd = fmt(now);
+      $("anRangeStart").value = A.curRangeStart; $("anRangeEnd").value = A.curRangeEnd;
+    }
+  };
 
   /* ---------- 运行分析（带进度轮询） ---------- */
   let pollTimer = null;
