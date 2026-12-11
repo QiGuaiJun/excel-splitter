@@ -20,3 +20,10 @@
 - **禁止**在项目根目录直接新建临时文件或临时目录；跑完一次验证后要顺手清掉，不要留在仓库里。
 - 需要长期保留的测试样例放 `tests/fixtures/`，本地数据放 `data/`，两者都不与 `tmp/` 混用。
 
+## 4. Design system
+
+- Follow `DESIGN.md` at the repository root for all UI work: layout, color, type, spacing and components.
+- Use its tokens through the exported theme (`static/design-tokens.css` CSS variables). Never hard-code hex, px or font values.
+- Before finishing UI work, check the result against `DESIGN.md`.
+
+

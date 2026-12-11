@@ -97,13 +97,13 @@
     el.innerHTML = `
       <div class="ex-kpi"><div class="l">待处理异常（≤70 分）</div>
         <div class="n">${pending}<small>单</small></div>
-        <div class="bar"><i style="width:100%;background:#ff3b30"></i></div></div>
+        <div class="bar"><i style="width:100%;background:var(--err)"></i></div></div>
       <div class="ex-kpi ok"><div class="l">当前筛选命中</div>
         <div class="n">${EX.matched}<small>单</small></div>
         <div class="bar"><i style="width:${pending?Math.round(EX.matched/pending*100):0}%"></i></div></div>
       <div class="ex-kpi"><div class="l">原因类型</div>
         <div class="n">${EX.byReason.length}<small>类</small></div>
-        <div class="bar"><i style="width:100%;background:#0a84ff"></i></div></div>
+        <div class="bar"><i style="width:100%;background:var(--blue)"></i></div></div>
       <div class="ex-kpi"><div class="l">涉及市场</div>
         <div class="n">${EX.byMarket.length}<small>个</small></div>
         <div class="bar"><i style="width:100%;background:#ff9f0a"></i></div></div>`;
