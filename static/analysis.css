@@ -42,7 +42,7 @@
 .an-task-tag{margin-left:auto;font-size:11.5px;padding:3px 10px;border-radius:var(--ap-radius-pill);font-weight:600}
 .an-task-tag.on{background:var(--primary-soft);color:var(--primary-d)}
 .an-task-tag.off{background:var(--bg);color:var(--faint)}
-.an-task-run{width:100%;justify-content:center}
+.an-task-run{width:100%;justify-content:center;min-height:42px;font-size:14px;font-weight:600}
 .an-task-last{font-size:12px;color:var(--faint)}
 
 .an-result{margin-top:20px}
@@ -72,7 +72,7 @@
 .an-hp.mid .hp-bar i{background:var(--gold-bar)}
 .an-hp.low .hp-bar i{background:var(--err-bar)}
 .an-reason{font-size:12px;color:var(--faint)}
-.an-ov-btn{font-size:12px;padding:4px 11px;border-radius:var(--ap-radius-pill)}
+.an-ov-btn{font-size:12px;padding:5px 12px;min-height:28px;border-radius:var(--ap-radius-pill)}
 .an-empty{padding:30px;text-align:center;color:var(--faint)}
 
 /* ---------- 一键关系（okrel）---------- */

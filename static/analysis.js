@@ -96,14 +96,14 @@
           <span class="an-task-tag ${on?'on':'off'}">${on?'已启用':'未启用'}</span>
         </div>
         ${isOk
-          ? `<button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="OK_pick()">${on?'📁 选择文件':'暂未启用'}</button>
+          ? `<button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="OK_pick()">${on?'<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 17v2a1 1 0 001 1h14a1 1 0 001-1v-2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>选择文件':'暂未启用'}</button>
              <input type="file" id="okFileInput" accept=".xlsx,.xls,.csv,.txt" style="display:none" onchange="OK_upload(this)">
              ${A.okJob
-               ? `<button class="btn btn-primary an-task-run" onclick="OK_analyze()">▶ 开始分析</button>
+               ? `<button class="btn btn-primary an-task-run" onclick="OK_analyze()"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg>开始分析</button>
                   <div class="an-task-last">已选：${esc(A.okFilename)}</div>`
                : ''}
              ${A.okError ? `<div class="an-ok-error">${esc(A.okError)}</div>` : ''}`
-          : `<button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="${isQw?'QW_run()':`AN_run('${key}')`}">${on?(isQw?'▶ 开始处理':'▶ 开始分析'):'暂未启用'}</button>`}
+          : `<button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="${isQw?'QW_run()':`AN_run('${key}')`}">${on?(isQw?'<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg>开始处理':'<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg>开始分析'):'暂未启用'}</button>`}
         <div class="an-task-last">${isOk?'上传文件 → 开始分析 → 下载结果（xlsx）':(t.最后运行时间?'上次运行 '+fmtTime(t.最后运行时间):'尚未运行')}</div>
       </div>`;
     }).join("");
@@ -303,7 +303,7 @@
     }catch(e){ toast("网络错误："+e.message, "err"); }
     finally{
       stopPoll();
-      if(btn){ btn.disabled = false; btn.innerHTML = '▶ 开始分析'; }
+      if(btn){ btn.disabled = false; btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg>开始分析'; }
       loadTasks(); // 刷新最后运行时间
     }
   };
@@ -336,7 +336,7 @@
         <h3>${esc(A.curTask)} · ${esc(rangeArg())} 分析结果</h3>
         <span class="spacer"></span>
         <a class="btn btn-ghost" href="/api/analysis/download?task_key=${encodeURIComponent(A.curTask)}&month=${encodeURIComponent(rangeArg())}">⬇ 下载明细总表</a>
-        <button class="btn btn-primary" onclick="AN_generateDelivery()">📦 生成交差文件</button>
+        <button class="btn btn-primary" onclick="AN_generateDelivery()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>生成交差文件</button>
         <button class="btn btn-ghost" onclick="AN_close()">关闭</button>
       </div>
       <div class="an-stats">
@@ -545,7 +545,7 @@
           <div class="an-stat"><div class="n">${j.elapsed_sec||0}s</div><div class="l">耗时</div></div>
         </div>
         <p style="color:var(--sub);font-size:13px;margin-bottom:14px">最左三列：健康顾问 / 归属市场 / 健康值；其余字段保持原样。源文件：${esc(j.source_name||A.okFilename)}</p>
-        <button class="btn btn-primary an-ok-download" onclick="OK_download()">⬇ 下载结果（xlsx）</button>
+        <button class="btn btn-primary an-ok-download" onclick="OK_download()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>下载结果（xlsx）</button>
       </div>`;
     }catch(e){
       toast(e.message, "err");

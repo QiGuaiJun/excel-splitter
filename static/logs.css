@@ -121,15 +121,17 @@
   font-size: 12px;
   color: var(--primary-d);
   background: var(--primary-soft);
-  border: none;
-  padding: 5px 12px;
+  border: 1px solid rgba(0, 113, 227, 0.18);
+  padding: 5px 13px;
   border-radius: var(--ap-radius-pill);
   font-weight: 600;
   cursor: pointer;
   font-family: inherit;
   text-decoration: none;
+  transition: transform 0.12s, background-color 0.15s, color 0.15s;
 }
-.ld-btn:hover { background: rgba(0, 113, 227, 0.15); }
+.ld-btn:hover { background: var(--primary); border-color: var(--primary); color: #fff; }
+.ld-btn:active { transform: scale(0.97); }
 .log-time { color: var(--sub); font-family: var(--ap-font-mono); font-size: 12px; }
 .log-source { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .log-channel .channel-tag {

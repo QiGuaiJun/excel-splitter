@@ -127,7 +127,7 @@
       <button class="ex-chip ${EX.filterReason?'':'on'}" onclick="EX_filter('reason','')">全部 ${EX.total}</button>
       ${reasonChips}
       <span class="spacer"></span>
-      <button class="ex-chip" onclick="EX_refresh()">🔄 刷新</button>`;
+      <button class="ex-chip" onclick="EX_refresh()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 10-2.34 5.66M20 12V6m0 6h-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>刷新</button>`;
     const el2 = $("exFiltersMarket");
     if(el2){
       el2.innerHTML = `

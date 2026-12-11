@@ -90,10 +90,14 @@ main{display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
 .sheet-opt .tick{margin-left:auto;width:20px;height:20px;border-radius:50%;background:var(--primary);color:#fff;display:none;align-items:center;justify-content:center;flex:none}
 .sheet-opt.sel .tick{display:flex}
 .tools{display:flex;gap:8px;margin-bottom:16px;align-items:center;flex-wrap:wrap}
-.btn{font-family:var(--ap-font-text);cursor:pointer;border-radius:var(--ap-radius-pill);font-size:13.5px;font-weight:500;letter-spacing:-.01em;padding:8px 18px;border:1px solid transparent;transition:background-color .18s var(--ease),border-color .18s var(--ease),color .18s var(--ease);display:inline-flex;align-items:center;gap:7px;line-height:1.25}
-.btn-ghost{background:rgba(0,0,0,.05);color:var(--ink);border-color:transparent}.btn-ghost:hover{background:rgba(0,0,0,.09)}
-.btn-primary{background:var(--primary);color:var(--on-primary);border-color:var(--primary);box-shadow:none}.btn-primary:hover{background:var(--primary-h);border-color:var(--primary-h)}
-.btn-primary:disabled{background:var(--line-strong);color:rgba(255,255,255,.85);border-color:var(--line-strong);box-shadow:none;cursor:not-allowed}
+.btn{font-family:var(--ap-font-text);cursor:pointer;border-radius:var(--ap-radius-pill);font-size:13.5px;font-weight:500;letter-spacing:-.01em;padding:8px 18px;min-height:36px;border:1px solid transparent;transition:transform .12s var(--ease),background-color .18s var(--ease),border-color .18s var(--ease),color .18s var(--ease),box-shadow .18s var(--ease);display:inline-flex;align-items:center;justify-content:center;gap:7px;line-height:1.2;user-select:none}
+.btn:active:not(:disabled){transform:scale(.975)}
+.btn svg{flex:none}
+.btn-ghost{background:var(--panel);color:var(--ink);border-color:rgba(0,0,0,.11);box-shadow:0 1px 2px rgba(0,0,0,.04)}.btn-ghost:hover{background:var(--surface);border-color:rgba(0,0,0,.2);box-shadow:0 2px 6px rgba(0,0,0,.07)}
+.btn-ghost:disabled{opacity:.45;box-shadow:none;cursor:not-allowed}
+.btn-primary{background:linear-gradient(180deg,#0077ed 0%,#006be0 100%);color:var(--on-primary);border-color:rgba(0,102,204,.35);box-shadow:0 1px 2px rgba(0,113,227,.26),inset 0 1px 0 rgba(255,255,255,.22);font-weight:600}.btn-primary:hover{background:linear-gradient(180deg,#0a80f5 0%,#0071e3 100%);box-shadow:0 4px 14px rgba(0,113,227,.32),inset 0 1px 0 rgba(255,255,255,.26);transform:translateY(-.5px)}
+.btn-primary:disabled{background:var(--line-strong);color:rgba(255,255,255,.85);border-color:var(--line-strong);box-shadow:none;transform:none;cursor:not-allowed}
+#tplDel:hover{color:var(--err);background:var(--err-soft);border-color:rgba(255,59,48,.24)}
 select,input[type=text]{font-family:var(--ap-font-text);font-size:13.5px;padding:8px 12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--panel);color:var(--ink);transition:border-color .16s var(--ease),box-shadow .16s var(--ease)}
 select:focus,input[type=text]:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3.5px rgba(0,113,227,.18)}
 select:disabled,input:disabled{background:var(--bg);color:var(--faint)}
@@ -204,17 +208,17 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
 .tpl-toggle{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--primary-d);background:none;border:none;flex:none;cursor:pointer}
 .tpl-arrow{font-size:12px;color:var(--sub)}
 .tpl-body{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1}
-.btn-back{background:var(--panel);border-color:var(--line);color:var(--sub)}.btn-back:hover{background:var(--bg);color:var(--ink)}
-.btn-next{padding:10px 26px;font-size:14px}
+.btn-back{background:var(--panel);border-color:rgba(0,0,0,.11);color:var(--sub);box-shadow:0 1px 2px rgba(0,0,0,.04)}.btn-back:hover{background:var(--surface);border-color:rgba(0,0,0,.2);color:var(--ink);box-shadow:0 2px 6px rgba(0,0,0,.06)}
+.btn-next{padding:10px 28px;font-size:14px;min-height:40px}
 .spinner{width:15px;height:15px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;display:inline-block}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(max-width:860px){.app{grid-template-columns:1fr;grid-template-rows:auto 1fr}aside{flex-direction:row;align-items:center;overflow-x:auto;padding:10px}.brand{border:none;padding:0 12px 0 0}.nav{flex-direction:row;margin:0}.step .d,.side-foot{display:none}.stage,.topbar,.footer,.intro{padding-left:18px;padding-right:18px}.summary{grid-template-columns:1fr}}
 </style>
 <link rel="stylesheet" href="/static/sources.css?v=apple1">
-<link rel="stylesheet" href="/static/logs.css?v=apple1">
-<link rel="stylesheet" href="/static/analysis.css?v=apple1">
+<link rel="stylesheet" href="/static/logs.css?v=apple2">
+<link rel="stylesheet" href="/static/analysis.css?v=apple2">
 <link rel="stylesheet" href="/static/analysis-progress.css?v=apple1">
-<link rel="stylesheet" href="/static/exceptions.css?v=apple1">
+<link rel="stylesheet" href="/static/exceptions.css?v=apple2">
 <link rel="stylesheet" href="/static/quickentry.css?v=apple1">
 <link rel="stylesheet" href="/static/roster_audit.css?v=apple1">
 <link rel="stylesheet" href="/static/home.css?v=apple4">
@@ -314,7 +318,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
       <!-- 运行历史面板 -->
       <section class="panel" data-module="logs">
         <div class="log-filter-bar">
-          <button class="btn btn-ghost log-refresh-btn" onclick="LOG_refresh()">🔄 刷新</button>
+          <button class="btn btn-ghost log-refresh-btn" onclick="LOG_refresh()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 10-2.34 5.66M20 12V6m0 6h-6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>刷新</button>
         </div>
         <div class="log-list">
           <div class="log-header">
@@ -337,7 +341,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
           <h3>选择 Excel 文件</h3>
           <p class="desc">支持 .xlsx / .xls / .xlsm，文件仅在本机读取。</p>
           <div style="display:flex;gap:10px;margin-bottom:14px;align-items:center;flex-wrap:wrap">
-            <button class="btn btn-ghost" onclick="openSourcePicker()" type="button">📊 从数仓选择数据表</button>
+            <button class="btn btn-ghost" onclick="openSourcePicker()" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8" stroke="var(--primary)" stroke-width="1.8"/><path d="M4.5 5.5v13c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8v-13M4.5 12c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8" stroke="var(--primary)" stroke-width="1.8"/></svg>从数仓选择数据表</button>
             <span style="font-size:12px;color:var(--sub)">分析结果、人员主档、小票等数仓表可直接选用，无需先导出 Excel</span>
           </div>
           <div class="drop" id="drop">
@@ -1385,8 +1389,8 @@ renderNav();
 </div>
 <script src="/static/sources.js"></script>
 <script src="/static/logs.js"></script>
-<script src="/static/analysis.js?v=20261211p"></script>
-<script src="/static/exceptions.js"></script>
+<script src="/static/analysis.js?v=20261211b"></script>
+<script src="/static/exceptions.js?v=20261211b"></script>
 <script src="/static/quickentry.js"></script>
 <script src="/static/roster_audit.js?v=20261208b"></script>
 <script>
