@@ -3,11 +3,12 @@
 
 person_id 用 xlsx 行号（与 quickentry API 的 roster_index id 一致，首条数据=2）。
 """
-import datetime, os, shutil
+import datetime, logging, os, shutil
 import openpyxl
 
 from api.paths_config import QUICKENTRY_BACKUP_DIR
 
+log = logging.getLogger(__name__)
 BACKUP_DIR = QUICKENTRY_BACKUP_DIR
 
 # 识别字段(短名) → 花名册 xlsx 表头(长名)。NEW 行必须按此映射写，否则整行空。
@@ -74,10 +75,13 @@ class WriteLock:
                 msvcrt.locking(self._fh.fileno(), msvcrt.LK_NBLCK, 1)
             self._locked = True
             return True
-        except Exception:
+        except Exception as e:
+            log.debug("quick_write 锁获取失败(%s): %s", self.lock_path, e)
             if self._fh:
-                try: self._fh.close()
-                except Exception: pass
+                try:
+                    self._fh.close()
+                except Exception as ce:
+                    log.debug("quick_write 关闭锁句柄失败: %s", ce)
                 self._fh = None
             self._locked = False
             return False
@@ -91,8 +95,10 @@ class WriteLock:
                 self._fh.seek(0)
                 msvcrt.locking(self._fh.fileno(), msvcrt.LK_UNLCK, 1)
         finally:
-            try: self._fh.close()
-            except Exception: pass
+            try:
+                self._fh.close()
+            except Exception as ce:
+                log.debug("quick_write 释放锁句柄失败: %s", ce)
             self._fh = None
             self._locked = False
 

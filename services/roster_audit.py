@@ -13,8 +13,11 @@
 """
 import datetime
 import json
+import logging
 
 from db.memberworkbench import get_mw_connection
+
+log = logging.getLogger(__name__)
 
 # 触发来源常量
 SRC_QUICK = "快速录入"
@@ -51,7 +54,8 @@ def start_batch(source, summary="", voucher=""):
         conn.commit()
         conn.close()
         return bid
-    except Exception:
+    except Exception as e:
+        log.warning("roster_audit.start_batch 失败: %s", e)
         return None
 
 
@@ -73,8 +77,16 @@ def end_batch(bid, status=ST_OK, total=0, ok=0, fail=0, summary=None):
                 """, (_now(), status, total, ok, fail, _s(summary), bid))
         conn.commit()
         conn.close()
-    except Exception:
-        pass
+    except Exception as e:
+        log.warning("roster_audit.end_batch 失败(bid=%s): %s", bid, e)
+
+
+_INSERT_CHANGE_SQL = """
+    INSERT INTO log_roster_change
+      (批次ID,人员ID,员工姓名,识别手机号,字段名,原值,新值,
+       变更类型,结果,失败原因,操作人,触发来源,来源凭证,时间)
+    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+"""
 
 
 def add_change(bid, name="", phone="", field="", old="", new="",
@@ -84,19 +96,45 @@ def add_change(bid, name="", phone="", field="", old="", new="",
     try:
         conn = get_mw_connection()
         with conn.cursor() as cur:
-            cur.execute("""
-                INSERT INTO log_roster_change
-                  (批次ID,人员ID,员工姓名,识别手机号,字段名,原值,新值,
-                   变更类型,结果,失败原因,操作人,触发来源,来源凭证,时间)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-            """, (bid, person_id, _s(name, 64), _s(phone, 32), _s(field, 32),
-                  _s(old), _s(new), _s(change_type, 16), _s(result, 16),
-                  _s(fail_reason, 512), _s(operator, 64), _s(source, 32),
-                  _s(voucher, 512), _now()))
+            cur.execute(
+                _INSERT_CHANGE_SQL,
+                (bid, person_id, _s(name, 64), _s(phone, 32), _s(field, 32),
+                 _s(old), _s(new), _s(change_type, 16), _s(result, 16),
+                 _s(fail_reason, 512), _s(operator, 64), _s(source, 32),
+                 _s(voucher, 512), _now()),
+            )
         conn.commit()
         conn.close()
-    except Exception:
-        pass
+    except Exception as e:
+        log.warning("roster_audit.add_change 失败(name=%s, field=%s): %s", name, field, e)
+
+
+def add_changes_batch(rows):
+    """单连接批量写入多条字段级变更（避免循环内反复开关 MySQL 连接）。"""
+    if not rows:
+        return 0
+    ts = _now()
+    params = [
+        (
+            r.get("bid"), r.get("person_id"), _s(r.get("name", ""), 64),
+            _s(r.get("phone", ""), 32), _s(r.get("field", ""), 32),
+            _s(r.get("old", "")), _s(r.get("new", "")),
+            _s(r.get("change_type", CT_MOD), 16), _s(r.get("result", R_OK), 16),
+            _s(r.get("fail_reason", ""), 512), _s(r.get("operator", "系统"), 64),
+            _s(r.get("source", ""), 32), _s(r.get("voucher", ""), 512), ts,
+        )
+        for r in rows
+    ]
+    try:
+        conn = get_mw_connection()
+        with conn.cursor() as cur:
+            cur.executemany(_INSERT_CHANGE_SQL, params)
+        conn.commit()
+        conn.close()
+        return len(params)
+    except Exception as e:
+        log.warning("roster_audit.add_changes_batch 失败(%d 条): %s", len(params), e)
+        return 0
 
 
 def take_snapshot(source=""):
@@ -121,7 +159,8 @@ def take_snapshot(source=""):
         conn.commit()
         conn.close()
         return sid
-    except Exception:
+    except Exception as e:
+        log.warning("roster_audit.take_snapshot 失败: %s", e)
         return None
 
 
@@ -133,7 +172,8 @@ def get_snapshot(sid):
             r = cur.fetchone()
         conn.close()
         return json.loads(r["数据JSON"]) if r else None
-    except Exception:
+    except Exception as e:
+        log.warning("roster_audit.get_snapshot 失败(sid=%s): %s", sid, e)
         return None
 
 
@@ -157,7 +197,8 @@ def diff_and_log(sid, bid, source=SRC_MANUAL, operator="系统自动对比"):
             for p in after:
                 p["_phones"] = phones.get(p["id"], [])
         conn.close()
-    except Exception:
+    except Exception as e:
+        log.warning("roster_audit.diff_and_log 读取当前主档失败: %s", e)
         return 0
 
     # 只比对要追踪的业务字段
@@ -171,7 +212,7 @@ def diff_and_log(sid, bid, source=SRC_MANUAL, operator="系统自动对比"):
 
     bmap = {key(p): p for p in before}
     amap = {key(p): p for p in after}
-    n = 0
+    pending = []
     # 新增 / 修改
     for k, p in amap.items():
         old = bmap.get(k)
@@ -179,10 +220,11 @@ def diff_and_log(sid, bid, source=SRC_MANUAL, operator="系统自动对比"):
         name = p.get("员工姓名") or ""
         phone = "|".join(str(x) for x in (p.get("_phones") or []))
         if old is None:
-            add_change(bid, name, phone, "整人", "", "新增",
-                       CT_ADD, R_OK, operator=operator, source=source,
-                       person_id=person_id)
-            n += 1
+            pending.append(dict(
+                bid=bid, name=name, phone=phone, field="整人", old="", new="新增",
+                change_type=CT_ADD, result=R_OK, operator=operator, source=source,
+                person_id=person_id,
+            ))
             continue
         for f in FIELDS:
             ov, nv = old.get(f), p.get(f)
@@ -191,16 +233,20 @@ def diff_and_log(sid, bid, source=SRC_MANUAL, operator="系统自动对比"):
                 nv = "|".join(str(x) for x in (nv or []))
             ov, nv = _s(ov), _s(nv)
             if ov != nv:
-                add_change(bid, name, phone, "手机号" if f == "_phones" else f,
-                           ov, nv, CT_MOD, R_OK, operator=operator, source=source,
-                           person_id=person_id)
-                n += 1
+                pending.append(dict(
+                    bid=bid, name=name, phone=phone,
+                    field="手机号" if f == "_phones" else f,
+                    old=ov, new=nv, change_type=CT_MOD, result=R_OK,
+                    operator=operator, source=source, person_id=person_id,
+                ))
     # 删除
     for k, p in bmap.items():
         if k not in amap:
-            add_change(bid, p.get("员工姓名") or "",
-                       "|".join(str(x) for x in (p.get("_phones") or [])),
-                       "整人", "存在", "删除", CT_DEL, R_OK,
-                       operator=operator, source=source, person_id=p.get("id"))
-            n += 1
-    return n
+            pending.append(dict(
+                bid=bid, name=p.get("员工姓名") or "",
+                phone="|".join(str(x) for x in (p.get("_phones") or [])),
+                field="整人", old="存在", new="删除",
+                change_type=CT_DEL, result=R_OK, operator=operator, source=source,
+                person_id=p.get("id"),
+            ))
+    return add_changes_batch(pending)

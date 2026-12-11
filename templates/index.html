@@ -41,7 +41,12 @@ aside{background:var(--side1);color:var(--ink);display:flex;flex-direction:colum
 .step.active{background:var(--panel);border-color:var(--line);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.06)}
 .step.active .dot{background:var(--primary);color:#fff}
 .step.active .t{color:var(--ink);font-weight:600}
-.side-foot{margin-top:auto;padding:12px 12px 2px;border-top:1px solid var(--line);font-size:12px;color:var(--faint);display:flex;gap:8px;align-items:center}
+.side-foot{margin-top:auto;padding:12px 12px 2px;border-top:1px solid var(--line);font-size:12px;color:var(--faint);display:flex;flex-direction:column;gap:6px}
+.health-pill{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--sub);line-height:1.35}
+.health-dot{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none}
+.health-pill.ok .health-dot{background:var(--ok-bar)}
+.health-pill.warn{color:var(--gold)}.health-pill.warn .health-dot{background:var(--gold-bar)}
+.health-pill.err{color:var(--err)}.health-pill.err .health-dot{background:var(--err-bar)}
 main{display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
 .topbar{padding:24px 40px 4px;display:flex;align-items:flex-end;justify-content:space-between;background:var(--bg)}
 .topbar .crumb{font-size:11.5px;font-weight:600;color:var(--faint);letter-spacing:.06em;text-transform:uppercase}
@@ -245,7 +250,10 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
         </div>
       </div>
     </nav>
-    <div class="side-foot"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" style="flex:none;margin-top:1px"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="miter"/></svg><span>本地版</span></div>
+    <div class="side-foot">
+      <div style="display:flex;gap:8px;align-items:center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" style="flex:none"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="miter"/></svg><span>本地版</span></div>
+      <div class="health-pill" id="sysHealth" title="自动检测 MySQL 与 data-converter(51978) 存活状态"><span class="health-dot"></span><span id="sysHealthText">正在检测服务状态…</span></div>
+    </div>
   </aside>
 
   <main>
@@ -1361,5 +1369,39 @@ renderNav();goStep(1);
 <script src="/static/exceptions.js"></script>
 <script src="/static/quickentry.js"></script>
 <script src="/static/roster_audit.js?v=20261208b"></script>
+<script>
+(function(){
+  async function refreshHealth(){
+    const el = document.getElementById("sysHealth");
+    const txt = document.getElementById("sysHealthText");
+    if(!el || !txt) return;
+    try{
+      const r = await fetch("/api/health");
+      const j = await r.json();
+      const d = (j && j.data) || {};
+      el.classList.remove("ok","warn","err");
+      if(!d.db){
+        el.classList.add("err");
+        txt.textContent = "数据库未连接";
+        el.title = d.db_error || "无法连接 memberworkbench";
+      }else if(!d.data_converter){
+        el.classList.add("warn");
+        txt.textContent = "监测服务未启动 (51978)";
+        el.title = "数据库正常，但 data-converter(51978) 未运行，源表自动同步已暂停";
+      }else{
+        el.classList.add("ok");
+        txt.textContent = "数据库与监测正常";
+        el.title = "最后检测：" + (d.checked_at || "");
+      }
+    }catch(e){
+      el.classList.remove("ok","warn");
+      el.classList.add("err");
+      txt.textContent = "健康检测失败";
+    }
+  }
+  refreshHealth();
+  setInterval(refreshHealth, 60000);
+})();
+</script>
 </body>
 </html>
