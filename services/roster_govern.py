@@ -153,6 +153,29 @@ def run_govern(write: bool = False, source_path: str | None = None) -> dict:
     }
 
 
+def trigger_governance(script_path: str | None = None, source_path: str | None = None) -> tuple[bool, str]:
+    """统一治理触发入口：默认同进程直调 run_govern(write=True)，外部自定义脚本回退 subprocess。"""
+    import subprocess
+    from api.paths_config import get_govern_script
+
+    target = script_path or get_govern_script()
+    self_path = os.path.abspath(__file__)
+    try:
+        if os.path.abspath(target) == self_path:
+            res = run_govern(write=True, source_path=source_path)
+            return True, f"治理成功（入库 {res.get('written', 0)} 人）"
+        p = subprocess.run(
+            [sys.executable, target, "--write"],
+            capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=600,
+            cwd=BASE_DIR,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        )
+        return (True, "治理成功") if p.returncode == 0 else (False, (p.stderr or "")[-300:])
+    except Exception as e:
+        return False, str(e)[:300]
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")

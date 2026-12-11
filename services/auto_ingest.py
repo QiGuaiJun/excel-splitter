@@ -285,23 +285,17 @@ def _audit_quick_records(records, voucher_note=""):
 
 
 def _run_governance():
-    """跑一次治理（重放判断记忆）。返回 (ok, msg)。"""
-    try:
-        p = subprocess.run([PY, GOVERN, "--write"], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=600,
-                           cwd=BASE_DIR,
-                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-        if p.returncode == 0:
-            # 顺带把花名册/人事表的「待治理」翻成成功（避免"没刷新"错觉）
-            try:
-                from api.quickentry import mark_governance_done
-                n = mark_governance_done()
-                return True, "治理成功；同步状态更新 %d 条" % (n if n >= 0 else 0)
-            except Exception:
-                return True, "治理成功"
-        return False, "治理失败: " + (p.stderr or "")[-300:]
-    except Exception as e:
-        return False, "治理异常: " + str(e)[:300]
+    """跑一次治理（优先同进程直调，重放判断记忆）。返回 (ok, msg)。"""
+    from services.roster_govern import trigger_governance
+    ok, msg = trigger_governance(GOVERN)
+    if ok:
+        try:
+            from api.quickentry import mark_governance_done
+            n = mark_governance_done()
+            return True, "%s；同步状态更新 %d 条" % (msg, n if n >= 0 else 0)
+        except Exception:
+            return True, msg
+    return False, "治理失败: " + msg
 
 
 def tick():

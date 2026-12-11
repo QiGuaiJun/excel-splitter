@@ -139,18 +139,13 @@ def confirm():
     r = quick_write.apply_changes(changes, SOURCE)
     gov = "skipped"
     if r["ok"]:
-        try:
-            p = subprocess.run([PY, GOVERN, "--write"], capture_output=True, text=True,
-                               encoding="utf-8", errors="replace",
-                               timeout=600, cwd=BASE_DIR,
-                               env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-            gov = "ok" if p.returncode == 0 else "fail: " + (p.stderr or "")[-300:]
-            if p.returncode == 0:
-                n = mark_governance_done()
-                if n >= 0:
-                    gov += "；同步状态已更新 %d 条" % n
-        except Exception as e:
-            gov = "fail: " + str(e)[:200]
+        from services.roster_govern import trigger_governance
+        ok_gov, msg_gov = trigger_governance(GOVERN, source_path=SOURCE)
+        gov = "ok" if ok_gov else "fail: " + msg_gov
+        if ok_gov:
+            n = mark_governance_done()
+            if n >= 0:
+                gov += "；同步状态已更新 %d 条" % n
     return jsonify({"ok": r["ok"], "data": {
         "backup_path": r["backup_path"], "governance": gov, "error": r["error"],
     }})

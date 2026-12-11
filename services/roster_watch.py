@@ -68,15 +68,9 @@ def _is_stable(src, now=None):
 
 
 def run_governance():
-    """跑一次治理（重放判断记忆）。返回 (ok, msg)。"""
-    try:
-        p = subprocess.run([PY, GOVERN, "--write"], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=600,
-                           cwd=BASE_DIR,
-                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-        return (True, "治理成功") if p.returncode == 0 else (False, (p.stderr or "")[-300:])
-    except Exception as e:
-        return False, str(e)[:300]
+    """跑一次治理（优先同进程直调，重放判断记忆）。返回 (ok, msg)。"""
+    from services.roster_govern import trigger_governance
+    return trigger_governance(GOVERN)
 
 
 def mark_done():

@@ -16,6 +16,30 @@ from datetime import datetime, date
 from flask import Blueprint, jsonify, request, send_file
 
 from db.memberworkbench import get_mw_connection
+from services.analysis_engine import (  # noqa: F401
+    HEALTH_CODE_AMBIGUOUS,
+    HEALTH_COMBO_SCORES,
+    HEALTH_CUSTOMER_UNIQUE,
+    HEALTH_MANUAL,
+    HEALTH_MULTI_RECENT,
+    HEALTH_PHONE_DIRTY,
+    HEALTH_RECEIVER_FALLBACK,
+    HEALTH_RESIGNED,
+    HEALTH_ROSTER_CONFLICT,
+    HEALTH_SELF_UNIQUE,
+    HEALTH_THRESHOLD,
+    HEALTH_UNMATCHED,
+    OUTPUT_COLUMNS,
+    _HEALTH_COMBO_DEFS,
+    _atomic_reason,
+    _reason_kind,
+    clean_phone,
+    mask_phone,
+    merge_health,
+    next_month_start,
+    parse_range,
+    trim_amount,
+)
 
 bp = Blueprint("analysis", __name__)
 
@@ -23,176 +47,6 @@ bp = Blueprint("analysis", __name__)
 def _new_batch_no(task_key):
     """批次号：yyyymmddHHMMSS-任务键，唯一索引兜底。"""
     return "%s-%s" % (datetime.now().strftime("%Y%m%d%H%M%S"), task_key)
-
-
-def _reason_kind(reason):
-    """把完整健康值原因归成一个「主因」，供异常工作台的筛选条使用。
-
-    「顾问离职+花名册冲突+自购唯一命中」这种多条件串，按最严重的那个归类。
-    排序原则：无法归属 > 顾问离职 > 花名册冲突 > 多顾问 > 收货人兜底 > 手机号脏。
-    """
-    s = str(reason or "")
-    if "无法归属" in s:
-        return "无法归属"
-    if "顾问离职" in s:
-        return "顾问离职"
-    if "花名册冲突" in s:
-        return "花名册冲突"
-    if "多顾问" in s:
-        return "多顾问"
-    if "无法区分" in s:
-        return "无法区分"
-    if "收货人" in s:
-        return "收货人兜底"
-    if "手机号脏" in s:
-        return "手机号脏"
-    if "号码归属存疑" in s:
-        return "号码归属存疑"
-    return "其他"
-
-# 产出列顺序：前 10 列 m00645 定死不变，末尾追加「健康值/健康值原因」（用户 m09677）。
-OUTPUT_COLUMNS = [
-    "健康顾问", "归属市场", "订单号", "商品名称", "订单创建时间",
-    "买家姓名", "买家手机号", "订单抵用积分数", "商品实际成交金额", "购买属性",
-    "健康值", "健康值原因",
-]
-
-
-# ---------------------------------------------------------------------------
-# 纯函数（可单测）
-# ---------------------------------------------------------------------------
-def mask_phone(p):
-    """手机号脱敏：前3位****后4位。"""
-    p = (p or "").strip()
-    if len(p) == 11:
-        return p[:3] + "****" + p[-4:]
-    return p
-
-
-def trim_amount(v):
-    """金额去尾零：9.90 -> 9.9，9.00 -> 9。"""
-    if v is None:
-        return "0"
-    try:
-        f = float(v)
-    except (TypeError, ValueError):
-        return "0"
-    if f == int(f):
-        return str(int(f))
-    return f"{f:.1f}"
-
-
-def clean_phone(v):
-    """清洗手机号：去制表符/换行/空格，返回 (归一后手机号, 是否脏)。"""
-    if v is None:
-        return "", True
-    s = str(v).strip()
-    s = s.replace("\t", "").replace("\n", "").replace("\r", "").replace(" ", "")
-    if len(s) != 11 or not s.isdigit():
-        return s, True
-    return s, False
-
-
-def next_month_start(month):
-    """YYYY-MM -> 下月 YYYY-MM-01 00:00:00。"""
-    y, m = int(month[:4]), int(month[5:7])
-    if m == 12:
-        return f"{y + 1}-01-01 00:00:00"
-    return f"{y}-{m + 1:02d}-01 00:00:00"
-
-
-def parse_range(month):
-    """把时间范围参数解析成 (start, end_exclusive, label)。
-
-    接受两种形式：
-    - "YYYY-MM"          单月（兼容旧接口）
-    - "YYYY-MM~YYYY-MM"  自定义区间（起~止，闭区间）
-
-    start 形如 "YYYY-MM-01 00:00:00"，end_exclusive 为终止月下月 1 号，
-    label 直接回传原文用于写库（时间区间列）。
-    """
-    m = (month or "").strip()
-    if not m:
-        raise ValueError("时间范围为空")
-    if "~" in m:
-        parts = m.split("~")
-        if len(parts) != 2:
-            raise ValueError("时间范围格式应为 YYYY-MM~YYYY-MM")
-        start_m = parts[0].strip()
-        end_m = parts[1].strip()
-        datetime.strptime(start_m, "%Y-%m")
-        datetime.strptime(end_m, "%Y-%m")
-        # 起止月顺序校验：end 不得早于 start
-        if end_m < start_m:
-            raise ValueError("结束月份早于开始月份")
-        return f"{start_m}-01 00:00:00", next_month_start(end_m), m
-    # 单月
-    datetime.strptime(m, "%Y-%m")
-    return f"{m}-01 00:00:00", next_month_start(m), m
-
-
-# 健康值档位（b12 / m00549 定义；m09752 用户重新定义分值）
-HEALTH_MANUAL = 100          # 人工干预
-HEALTH_SELF_UNIQUE = 100     # 自购手机号唯一命中（未改）
-HEALTH_CUSTOMER_UNIQUE = 85  # 顾客小票唯一命中：100 → 85（用户 m09752）
-HEALTH_RECEIVER_FALLBACK = 90 # 收货人手机号兜底：85 → 90（用户 m09752，比顾客唯一还高）
-HEALTH_MULTI_RECENT = 70     # 多顾问最近一单：80 → 70（用户 m09752，降为异常线）
-HEALTH_CODE_AMBIGUOUS = 80   # 同市场同名无法区分（用户 m08858，未改）
-HEALTH_ROSTER_CONFLICT = 70  # 花名册冲突（异常，未改）
-HEALTH_PHONE_DIRTY = 65      # 手机号脏（异常，未改）
-HEALTH_RESIGNED = 60         # 顾问离职无接手（异常，未改）
-HEALTH_UNMATCHED = 0         # 无法归属：60 → 0（用户 m09752「完全无效」）
-HEALTH_THRESHOLD = 70        # ≤70 标异常（用户 m09752 确认保持）
-
-# 用户 m09752 在《健康值原因-重新定义.xlsx》①表填的「完整原因 → 新分值」，
-# 作为**精确定义优先**；表里没列出的组合仍走原来的「取最低原子分」机制。
-# 为什么需要它：用户给「顾问离职+自购唯一命中」定 65 分，高于离职原子 60 分，
-# 单纯取最低算不出 65，所以完整原因的定义要能覆盖最低分机制。
-_HEALTH_COMBO_DEFS = {
-    "自购唯一命中": 100,
-    "顾客小票唯一命中": 85,
-    "收货人手机号兜底": 90,
-    "多顾问最近一单": 70,
-    "无法归属": 0,
-    "顾问离职+自购唯一命中": 65,
-    "顾问离职+顾客小票唯一命中": 60,
-    "顾问离职+收货人手机号兜底": 60,
-}
-# key 用排序后的原因串，保证「A+B」与「B+A」都能命中，不受 flag 顺序影响
-HEALTH_COMBO_SCORES = {
-    "+".join(sorted(k.split("+"))): v for k, v in _HEALTH_COMBO_DEFS.items()
-}
-
-
-def _atomic_reason(label):
-    """原因文字 → 原子名（去掉「花名册冲突（证据）」括号里的证据部分）。"""
-    s = (label or "").strip()
-    p = s.find("（")
-    return s[:p].strip() if p > 0 else s
-
-
-def merge_health(flags):
-    """把多个已成立的降级条件合并成 (健康值, 原因)。
-
-    flags 是 [(分数, 原因文字), ...]。
-    - 若完整原因串命中用户 m09752/m09821 的精确定义 → 用定义分值（覆盖最低分机制）；
-    - 未列组合：用户 m09821 推广规则「所有含自购的多条件组合统一=65」；
-      （纯「自购唯一命中」单条件仍=100）
-    - 其余取最低原子分（最严重档），原因全部保留用 `+` 连接（m00549）。
-    """
-    if not flags:
-        return HEALTH_SELF_UNIQUE, "自购唯一命中"
-    ordered = sorted(flags, key=lambda x: x[0])
-    reason = "+".join(label for _, label in ordered)
-    atoms = [_atomic_reason(label) for _, label in ordered]
-    # 精确定义命中（key 用排序原子名，兼容带证据的原因文字与顺序差异）
-    key = "+".join(sorted(atoms))
-    if key in HEALTH_COMBO_SCORES:
-        return HEALTH_COMBO_SCORES[key], reason
-    # 推广规则：含「自购唯一命中」的多条件组合统一 65（用户 m09821）
-    if len(atoms) > 1 and "自购唯一命中" in atoms:
-        return 65, reason
-    return ordered[0][0], reason
 
 
 # ---------------------------------------------------------------------------
