@@ -1,11 +1,11 @@
 /* ============================================================
-   16:9 宽银幕无边界暗夜影院首页（裁掉 1:1 上下纯黑冗余 + 真正 48% 内羽化）
+   Apple 极简纯白画布 + 16:9 悬浮暗夜影院视频屏
    ============================================================ */
 
 .stage.home-full {
-  padding: 28px 32px;
+  padding: 32px 36px;
   overflow: hidden;
-  background: radial-gradient(ellipse 65% 65% at 50% 50%, #091119 0%, #05090e 58%, #020407 100%);
+  background: var(--bg);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -34,16 +34,15 @@
 .home-poster-frame {
   position: relative;
   width: 100%;
-  max-width: min(1180px, calc((100vh - 88px) * 16 / 9));
+  max-width: min(1160px, calc((100vh - 96px) * 16 / 9));
   aspect-ratio: 16 / 9;
-  border-radius: 20px;
+  border-radius: 22px;
   overflow: hidden;
-  background: transparent;
-  border: none;
-  box-shadow: none;
+  background: #060b10;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.14), 0 4px 16px rgba(0, 0, 0, 0.06);
 }
 
-/* 16:9 object-fit:cover 只裁掉 1:1 视频上下纯黑空隙，再用 48% 内羽化彻底消除四周接缝 */
 .home-poster-frame video,
 .home-poster-frame img {
   display: block;
@@ -51,8 +50,6 @@
   height: 100%;
   object-fit: cover;
   object-position: center 52%;
-  -webkit-mask-image: radial-gradient(ellipse 48% 48% at 50% 50%, #000 52%, rgba(0, 0, 0, 0.72) 78%, transparent 100%);
-  mask-image: radial-gradient(ellipse 48% 48% at 50% 50%, #000 52%, rgba(0, 0, 0, 0.72) 78%, transparent 100%);
 }
 
 .home-poster-frame img {
