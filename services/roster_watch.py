@@ -19,17 +19,22 @@ import sys
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-GOVERN = r"D:\ProjectDevelopment\excel-splitter\tmp\_govern_person.py"
+from api.paths_config import (
+    BASE_DIR,
+    ROSTER_WATCH_STATE_FILE,
+    get_govern_script,
+    get_roster_file,
+)
+from db.memberworkbench import get_mw_connection
+
+GOVERN = get_govern_script()
 PY = sys.executable
-DB = dict(host="127.0.0.1", port=3306, user="root", password="123456",
-          database="memberworkbench", charset="utf8mb4")
 STABLE_SECONDS = 30
-STATE_FILE = r"D:\ProjectDevelopment\excel-splitter\data\roster_watch_state.json"
+STATE_FILE = ROSTER_WATCH_STATE_FILE
 
 
 def _conn():
-    import pymysql
-    return pymysql.connect(cursorclass=pymysql.cursors.DictCursor, **DB)
+    return get_mw_connection(use_dict=True)
 
 
 def check_pending():
@@ -48,16 +53,7 @@ def check_pending():
 
 
 def _source_path():
-    try:
-        cfg = json.load(open(r"D:\ProjectDevelopment\源目录配置.json", encoding="utf-8"))
-        root = cfg.get("根目录", r"D:\工作\森宇\资源文件\人员花名册")
-        sub = cfg.get("主表目录", "")
-        cand = os.path.join(root, sub, "员工花名册.xlsx") if sub else ""
-        if cand and os.path.exists(cand):
-            return cand
-        return os.path.join(root, "员工花名册.xlsx")
-    except Exception:
-        return r"D:\工作\森宇\资源文件\人员花名册\员工花名册.xlsx"
+    return get_roster_file()
 
 
 def _is_stable(src, now=None):
@@ -76,7 +72,7 @@ def run_governance():
     try:
         p = subprocess.run([PY, GOVERN, "--write"], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=600,
-                           cwd=r"D:\ProjectDevelopment\excel-splitter",
+                           cwd=BASE_DIR,
                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         return (True, "治理成功") if p.returncode == 0 else (False, (p.stderr or "")[-300:])
     except Exception as e:

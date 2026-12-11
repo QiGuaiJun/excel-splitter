@@ -1,0 +1,397 @@
+-- ============================================================
+-- memberworkbench 权威数仓建表脚本（幂等，安全可重复执行）
+-- 所有语句均使用 IF NOT EXISTS，不会破坏已有数据。
+-- ============================================================
+
+CREATE DATABASE IF NOT EXISTS `memberworkbench`
+  DEFAULT CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+USE `memberworkbench`;
+
+-- 1. 人员主档
+CREATE TABLE IF NOT EXISTS `dim_person` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `业务键` VARCHAR(64) NULL,
+  `员工姓名` VARCHAR(100) NOT NULL DEFAULT '',
+  `人员编号` VARCHAR(64) NULL,
+  `所在部门` VARCHAR(200) NULL,
+  `归属市场` VARCHAR(100) NULL,
+  `岗位角色` VARCHAR(100) NULL,
+  `在职状态` VARCHAR(32) NULL,
+  `入职时间` VARCHAR(32) NULL,
+  `离职时间` VARCHAR(32) NULL,
+  `门店编码` VARCHAR(100) NULL,
+  `岗位编码` VARCHAR(100) NULL,
+  `是否多部门` TINYINT NOT NULL DEFAULT 0,
+  `是否信息完整` TINYINT NOT NULL DEFAULT 1,
+  `是否健康顾问` TINYINT NOT NULL DEFAULT 0,
+  `来源表` VARCHAR(255) NULL,
+  `首次入库` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  `最后更新` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_biz_key` (`业务键`),
+  KEY `idx_person_name` (`员工姓名`),
+  KEY `idx_person_market` (`归属市场`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 2. 人员手机号别名表
+CREATE TABLE IF NOT EXISTS `dim_person_phone` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `人员ID` BIGINT NOT NULL,
+  `手机号` VARCHAR(32) NOT NULL,
+  `生效起` VARCHAR(32) NULL,
+  `生效止` VARCHAR(32) NULL,
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_phone` (`手机号`),
+  KEY `idx_person_id` (`人员ID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 3. 人员冲突表
+CREATE TABLE IF NOT EXISTS `dim_person_conflict` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `涉及人员ID` VARCHAR(255) NULL,
+  `涉及手机号` VARCHAR(128) NULL,
+  `冲突类型` VARCHAR(64) NOT NULL DEFAULT '',
+  `冲突详情` TEXT NULL,
+  `待裁决` TINYINT NOT NULL DEFAULT 1,
+  `裁决结果` VARCHAR(255) NULL,
+  `裁决人` VARCHAR(64) NULL,
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_conflict_pending` (`待裁决`, `冲突类型`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 4. 用户判断记忆表（永不重建）
+CREATE TABLE IF NOT EXISTS `cfg_person_decision` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `规则类型` VARCHAR(64) NOT NULL DEFAULT '',
+  `识别姓名` VARCHAR(100) NULL,
+  `识别手机号` VARCHAR(32) NULL,
+  `关联姓名` VARCHAR(100) NULL,
+  `关联手机号` VARCHAR(32) NULL,
+  `目标值` VARCHAR(255) NULL,
+  `冲突类型` VARCHAR(64) NULL,
+  `置信度` VARCHAR(32) NULL,
+  `原话` TEXT NULL,
+  `来源` VARCHAR(128) NULL,
+  `生效起` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_decision_type` (`规则类型`),
+  KEY `idx_decision_name` (`识别姓名`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 5. 人员修复留痕表
+CREATE TABLE IF NOT EXISTS `log_person_fix` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `人员ID` BIGINT NULL,
+  `员工姓名` VARCHAR(100) NULL,
+  `识别手机号` VARCHAR(32) NULL,
+  `字段名` VARCHAR(64) NULL,
+  `原值` VARCHAR(255) NULL,
+  `新值` VARCHAR(255) NULL,
+  `原因` VARCHAR(255) NULL,
+  `操作人` VARCHAR(64) NULL,
+  `来源` VARCHAR(128) NULL,
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_fix_person` (`人员ID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 6. 商品分类字典底表
+CREATE TABLE IF NOT EXISTS `dim_goods_dict` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `商品名称` VARCHAR(255) NOT NULL DEFAULT '',
+  `一级分类` VARCHAR(100) NULL,
+  `二级分类` VARCHAR(100) NULL,
+  `商品规格` VARCHAR(128) NULL,
+  `售卖渠道` VARCHAR(100) NULL,
+  `规格` VARCHAR(128) NULL,
+  `包装数量` VARCHAR(64) NULL,
+  `每日服用数量` VARCHAR(64) NULL,
+  `服用方法` VARCHAR(128) NULL,
+  `理论服用天数` VARCHAR(64) NULL,
+  `产品类别` VARCHAR(100) NULL,
+  `单位` VARCHAR(32) NULL,
+  `是否套组` VARCHAR(32) NULL,
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_goods_name` (`商品名称`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 7. 线下会员小票底表
+CREATE TABLE IF NOT EXISTS `dim_ticket` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `提单时间` VARCHAR(32) NULL,
+  `年` INT NULL,
+  `月` INT NULL,
+  `所属月` VARCHAR(16) NULL,
+  `提单编号` VARCHAR(128) NULL,
+  `渠道` VARCHAR(64) NULL,
+  `市场` VARCHAR(100) NULL,
+  `门店编码` VARCHAR(100) NULL,
+  `门店名称` VARCHAR(200) NULL,
+  `健康顾问编码` VARCHAR(100) NULL,
+  `健康顾问` VARCHAR(100) NULL,
+  `岗位` VARCHAR(100) NULL,
+  `消费者手机号` VARCHAR(32) NULL,
+  `积分` DECIMAL(14,2) NULL,
+  `小票金额` DECIMAL(14,2) NULL,
+  `佣金` DECIMAL(14,2) NULL,
+  `商品名称` VARCHAR(255) NULL,
+  `商品编码` VARCHAR(100) NULL,
+  `数量` DECIMAL(14,2) NULL,
+  `规格` VARCHAR(128) NULL,
+  `单位` VARCHAR(32) NULL,
+  `状态` VARCHAR(64) NULL,
+  `归属市场` VARCHAR(100) NULL,
+  `会员来源` VARCHAR(100) NULL,
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_ticket_phone` (`消费者手机号`),
+  KEY `idx_ticket_time` (`提单时间`),
+  KEY `idx_ticket_consultant` (`健康顾问`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 8. 有赞订单原始层
+CREATE TABLE IF NOT EXISTS `ods_youzan_order` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `订单号` VARCHAR(128) NOT NULL DEFAULT '',
+  `商品名称` VARCHAR(255) NULL,
+  `订单状态` VARCHAR(64) NULL,
+  `订单类型` VARCHAR(64) NULL,
+  `订单创建时间` VARCHAR(32) NULL,
+  `买家付款时间` VARCHAR(32) NULL,
+  `交易成功时间` VARCHAR(32) NULL,
+  `订单商品总件数` INT NULL,
+  `收货人提货人` VARCHAR(100) NULL,
+  `收货人手机号` VARCHAR(32) NULL,
+  `收货人省份` VARCHAR(64) NULL,
+  `收货人城市` VARCHAR(64) NULL,
+  `收货人地区` VARCHAR(64) NULL,
+  `详细收货地址` VARCHAR(512) NULL,
+  `买家姓名` VARCHAR(100) NULL,
+  `买家手机号` VARCHAR(32) NULL,
+  `应收订单金额` DECIMAL(14,2) NULL,
+  `订单实付金额` DECIMAL(14,2) NULL,
+  `订单抵用积分数` DECIMAL(14,2) NULL,
+  `买家昵称` VARCHAR(128) NULL,
+  `商品数量` INT NULL,
+  `商品单价` DECIMAL(14,2) NULL,
+  `商品退款状态` VARCHAR(64) NULL,
+  `商品已退款金额` DECIMAL(14,2) NULL,
+  `买家是否会员` VARCHAR(32) NULL,
+  `商品实际成交金额` DECIMAL(14,2) NULL,
+  `导入批次` VARCHAR(64) NULL,
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_ods_order_no` (`订单号`),
+  KEY `idx_ods_created` (`订单创建时间`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 9. 清洗后订单明细层
+CREATE TABLE IF NOT EXISTS `dwd_order_cleaned` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `订单号` VARCHAR(128) NOT NULL DEFAULT '',
+  `商品名称` VARCHAR(255) NULL,
+  `订单状态` VARCHAR(64) NULL,
+  `订单创建时间` VARCHAR(32) NULL,
+  `买家姓名` VARCHAR(100) NULL,
+  `买家手机号` VARCHAR(32) NULL,
+  `收货人提货人` VARCHAR(100) NULL,
+  `收货人手机号` VARCHAR(32) NULL,
+  `订单抵用积分数` DECIMAL(14,2) NULL,
+  `商品实际成交金额` DECIMAL(14,2) NULL,
+  `一级分类` VARCHAR(100) NULL,
+  `手机号是否脏` TINYINT NOT NULL DEFAULT 0,
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_dwd_order_no` (`订单号`),
+  KEY `idx_dwd_created` (`订单创建时间`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 10. 订单匹配结果层
+CREATE TABLE IF NOT EXISTS `dws_order_matched` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `订单号` VARCHAR(128) NOT NULL,
+  `健康顾问` VARCHAR(100) NULL,
+  `归属市场` VARCHAR(100) NULL,
+  `购买属性` VARCHAR(32) NULL,
+  `健康值` INT NOT NULL DEFAULT 0,
+  `健康值原因` VARCHAR(255) NULL,
+  `是否人工干预` TINYINT NOT NULL DEFAULT 0,
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dws_order_no` (`订单号`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 11. 应用产出结果表
+CREATE TABLE IF NOT EXISTS `ads_analysis_result` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `任务ID` VARCHAR(64) NOT NULL DEFAULT '',
+  `批次号` VARCHAR(64) NOT NULL DEFAULT '',
+  `时间区间` VARCHAR(64) NULL,
+  `健康值` INT NOT NULL DEFAULT 0,
+  `健康值原因` VARCHAR(255) NULL,
+  `是否人工干预` TINYINT NOT NULL DEFAULT 0,
+  `订单号` VARCHAR(128) NOT NULL,
+  `健康顾问` VARCHAR(100) NULL,
+  `归属市场` VARCHAR(100) NULL,
+  `购买属性` VARCHAR(32) NULL,
+  `买家姓名` VARCHAR(100) NULL,
+  `人员编码` VARCHAR(64) NULL,
+  `买家手机号` VARCHAR(32) NULL,
+  `商品数量` INT NULL,
+  `订单创建时间` VARCHAR(32) NULL,
+  `订单成交金额` DECIMAL(14,2) NULL,
+  `商品名称` VARCHAR(255) NULL,
+  `订单抵用积分数` DECIMAL(14,2) NULL,
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ads_order_no` (`订单号`),
+  KEY `idx_ads_task_batch` (`任务ID`, `批次号`),
+  KEY `idx_ads_phone` (`买家手机号`),
+  KEY `idx_ads_hp` (`健康值`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 12. 分析任务清单表
+CREATE TABLE IF NOT EXISTS `analysis` (
+  `id` INT NOT NULL AUTO_INCREMENT,
+  `任务键` VARCHAR(64) NOT NULL,
+  `名称` VARCHAR(128) NOT NULL,
+  `是否启用` TINYINT NOT NULL DEFAULT 1,
+  `最后运行时间` DATETIME NULL,
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_task_key` (`任务键`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 13. 分析批次进度表
+CREATE TABLE IF NOT EXISTS `analysis_batch` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `批次号` VARCHAR(64) NOT NULL,
+  `任务ID` VARCHAR(64) NOT NULL,
+  `时间区间` VARCHAR(64) NULL,
+  `开始时间` DATETIME NULL,
+  `结束时间` DATETIME NULL,
+  `耗时秒` INT DEFAULT 0,
+  `状态` VARCHAR(32) NOT NULL DEFAULT '运行中',
+  `当前步骤` VARCHAR(64) NULL,
+  `进度` INT NOT NULL DEFAULT 0,
+  `订单总数` INT DEFAULT 0,
+  `自购` INT DEFAULT 0,
+  `顾客` INT DEFAULT 0,
+  `异常` INT DEFAULT 0,
+  `无法归属` INT DEFAULT 0,
+  `商品未识别` INT DEFAULT 0,
+  `快照摘要` TEXT NULL,
+  `错误信息` TEXT NULL,
+  `触发人` VARCHAR(64) NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_batch_no` (`批次号`),
+  KEY `idx_batch_task` (`任务ID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 14. 分析运行历史日志表
+CREATE TABLE IF NOT EXISTS `analysis_run_log` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `任务ID` VARCHAR(64) NOT NULL,
+  `批次号` VARCHAR(64) NULL,
+  `时间区间` VARCHAR(64) NULL,
+  `开始时间` DATETIME NULL,
+  `结束时间` DATETIME NULL,
+  `耗时秒` INT DEFAULT 0,
+  `订单总数` INT DEFAULT 0,
+  `自购` INT DEFAULT 0,
+  `顾客` INT DEFAULT 0,
+  `异常` INT DEFAULT 0,
+  `无法归属` INT DEFAULT 0,
+  `商品未识别` INT DEFAULT 0,
+  `状态` VARCHAR(32) NOT NULL DEFAULT '成功',
+  `当前步骤` VARCHAR(64) NULL,
+  `进度` INT DEFAULT 100,
+  `错误信息` TEXT NULL,
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_runlog_task` (`任务ID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 15. 数据源同步日志表
+CREATE TABLE IF NOT EXISTS `log_sync` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `维度类型` VARCHAR(64) NOT NULL DEFAULT '',
+  `文件名` VARCHAR(255) NULL,
+  `文件修改时间` DATETIME NULL,
+  `行数` INT DEFAULT 0,
+  `状态` VARCHAR(32) NOT NULL DEFAULT '成功',
+  `错误信息` TEXT NULL,
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_sync_dim` (`维度类型`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 16. 人工干预留痕表
+CREATE TABLE IF NOT EXISTS `log_manual_override` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `订单号` VARCHAR(128) NOT NULL,
+  `原顾问` VARCHAR(100) NULL,
+  `改前市场` VARCHAR(100) NULL,
+  `改前购买属性` VARCHAR(32) NULL,
+  `新顾问` VARCHAR(100) NOT NULL,
+  `操作人` VARCHAR(64) NULL,
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_override_order` (`订单号`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 17. 花名册变更批次表
+CREATE TABLE IF NOT EXISTS `log_roster_batch` (
+  `批次ID` BIGINT NOT NULL AUTO_INCREMENT,
+  `触发来源` VARCHAR(32) NOT NULL DEFAULT '',
+  `开始时间` DATETIME NULL,
+  `结束时间` DATETIME NULL,
+  `状态` VARCHAR(16) NOT NULL DEFAULT '成功',
+  `处理总数` INT NOT NULL DEFAULT 0,
+  `成功数` INT NOT NULL DEFAULT 0,
+  `失败数` INT NOT NULL DEFAULT 0,
+  `摘要` VARCHAR(255) NULL,
+  `来源凭证` VARCHAR(512) NULL,
+  PRIMARY KEY (`批次ID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 18. 花名册变更字段明细表
+CREATE TABLE IF NOT EXISTS `log_roster_change` (
+  `变更ID` BIGINT NOT NULL AUTO_INCREMENT,
+  `批次ID` BIGINT NULL,
+  `人员ID` BIGINT NULL,
+  `员工姓名` VARCHAR(64) NULL,
+  `识别手机号` VARCHAR(32) NULL,
+  `字段名` VARCHAR(32) NULL,
+  `原值` VARCHAR(255) NULL,
+  `新值` VARCHAR(255) NULL,
+  `变更类型` VARCHAR(16) NULL,
+  `结果` VARCHAR(16) NOT NULL DEFAULT '成功',
+  `失败原因` VARCHAR(512) NULL,
+  `操作人` VARCHAR(64) NULL,
+  `触发来源` VARCHAR(32) NULL,
+  `来源凭证` VARCHAR(512) NULL,
+  `时间` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`变更ID`),
+  KEY `idx_rc_batch` (`批次ID`),
+  KEY `idx_rc_name` (`员工姓名`),
+  KEY `idx_rc_phone` (`识别手机号`),
+  KEY `idx_rc_time` (`时间`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 19. 花名册变动前快照表
+CREATE TABLE IF NOT EXISTS `roster_snapshot` (
+  `快照ID` BIGINT NOT NULL AUTO_INCREMENT,
+  `快照时间` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  `触发来源` VARCHAR(64) NULL,
+  `行数` INT NOT NULL DEFAULT 0,
+  `数据JSON` LONGTEXT NULL,
+  PRIMARY KEY (`快照ID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

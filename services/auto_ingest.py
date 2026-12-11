@@ -23,8 +23,16 @@ import time
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-CFG_PATH = r"D:\ProjectDevelopment\源目录配置.json"
-GOVERN = r"D:\ProjectDevelopment\excel-splitter\tmp\_govern_person.py"
+from api.paths_config import (
+    BASE_DIR,
+    MARKET_EXT_CONFIG_PATH,
+    get_govern_script,
+    get_local_config,
+    get_roster_root,
+)
+
+CFG_PATH = get_local_config()["paths"]["legacy_source_config"]
+GOVERN = get_govern_script()
 PY = sys.executable
 IMG_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
 SCAN_SECONDS = 5
@@ -52,9 +60,8 @@ _SHORT_TO_HEADER = {
 # 否则治理 norm_dept() 认不出会误判成「职能部门」。
 def _load_market_map():
     try:
-        import json
-        cfg = json.load(open(r"D:\ProjectDevelopment\excel-splitter\configs\市场映射-扩展.json",
-                             encoding="utf-8"))
+        with open(MARKET_EXT_CONFIG_PATH, encoding="utf-8") as f:
+            cfg = json.load(f)
         return cfg.get("部门映射", cfg)
     except Exception:
         return {}
@@ -92,7 +99,7 @@ def _fill_dept_from_market(rec):
 
 def paths():
     """从统一配置解析 (待录入目录, 已完成目录, 员工花名册.xlsx)。"""
-    root = r"D:\工作\森宇\资源文件\人员花名册"
+    root = get_roster_root()
     in_sub, done_sub, main_sub = "人员信息录入", "已完成", "花名册主表"
     pending_name = "已录入"
     try:
@@ -282,7 +289,7 @@ def _run_governance():
     try:
         p = subprocess.run([PY, GOVERN, "--write"], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=600,
-                           cwd=r"D:\ProjectDevelopment\excel-splitter",
+                           cwd=BASE_DIR,
                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         if p.returncode == 0:
             # 顺带把花名册/人事表的「待治理」翻成成功（避免"没刷新"错觉）

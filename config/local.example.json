@@ -1,0 +1,18 @@
+{
+  "mysql": {
+    "host": "127.0.0.1",
+    "port": 3306,
+    "user": "root",
+    "password": "123456",
+    "database": "memberworkbench",
+    "charset": "utf8mb4"
+  },
+  "paths": {
+    "roster_root": "D:\\工作\\森宇\\资源文件\\人员花名册",
+    "roster_file": "",
+    "goods_dict_file": "",
+    "qwkh_dir": "D:\\工作\\森宇\\资源文件\\会员数据导入\\企业微信",
+    "legacy_source_config": "D:\\ProjectDevelopment\\源目录配置.json",
+    "govern_script": ""
+  }
+}

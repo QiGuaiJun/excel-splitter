@@ -42,10 +42,11 @@ def _file_sig(path: str):
     except OSError:
         return None
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC_DIR = r"D:\工作\森宇\资源文件\会员数据导入\企业微信"
-ROSTER_PATH = r"D:\工作\森宇\资源文件\人员花名册\花名册主表\员工花名册.xlsx"
-STORE_PATH = r"D:\工作\森宇\资源文件\人员花名册\花名册主表\商品分类字典表.xlsx"
+from api.paths_config import BASE_DIR, get_goods_dict_file, get_qwkh_dir, get_roster_file
+
+SRC_DIR = get_qwkh_dir()
+ROSTER_PATH = get_roster_file()
+STORE_PATH = get_goods_dict_file()
 CONFIG_PATH = os.path.join(BASE_DIR, "configs", "企微客户添加.json")
 
 SHEET = "客户列表"

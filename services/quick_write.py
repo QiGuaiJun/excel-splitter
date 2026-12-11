@@ -6,7 +6,9 @@ person_id 用 xlsx 行号（与 quickentry API 的 roster_index id 一致，首�
 import datetime, os, shutil
 import openpyxl
 
-BACKUP_DIR = r"D:\ProjectDevelopment\excel-splitter\tmp\quickentry_backups"
+from api.paths_config import QUICKENTRY_BACKUP_DIR
+
+BACKUP_DIR = QUICKENTRY_BACKUP_DIR
 
 # 识别字段(短名) → 花名册 xlsx 表头(长名)。NEW 行必须按此映射写，否则整行空。
 FIELD_TO_HEADER = {

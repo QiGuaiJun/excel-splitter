@@ -6,26 +6,18 @@
 import os, subprocess, sys, tempfile
 from flask import Blueprint, jsonify, request
 
+from api.paths_config import BASE_DIR, get_govern_script, get_roster_file
+from db.memberworkbench import get_mw_connection
 from services import ollama_client, quick_extract, quick_match, quick_ocr, quick_write
 
 bp = Blueprint("quickentry", __name__)
-GOVERN = r"D:\ProjectDevelopment\excel-splitter\tmp\_govern_person.py"
+GOVERN = get_govern_script()
 PY = sys.executable
 
 
 def _source_path():
-    """员工花名册.xlsx 路径：读统一配置（子目录优先、根目录兜底）。"""
-    try:
-        import json
-        cfg = json.load(open(r"D:\ProjectDevelopment\源目录配置.json", encoding="utf-8"))
-        root = cfg.get("根目录", r"D:\工作\森宇\资源文件\人员花名册")
-        sub = cfg.get("主表目录", "")
-        cand = os.path.join(root, sub, "员工花名册.xlsx") if sub else ""
-        if cand and os.path.exists(cand):
-            return cand
-        return os.path.join(root, "员工花名册.xlsx")
-    except Exception:
-        return r"D:\工作\森宇\资源文件\人员花名册\员工花名册.xlsx"
+    """员工花名册.xlsx 路径：走统一配置中心（config/local.json > 旧源目录配置 > 默认路径）。"""
+    return get_roster_file()
 
 
 SOURCE = _source_path()
@@ -58,9 +50,8 @@ def mark_governance_done():
     因此一次成功治理即覆盖所有待治理项。返回更新条数，异常返回 -1（不阻断入库）。
     """
     try:
-        import pymysql
-        conn = pymysql.connect(host="127.0.0.1", port=3306, user="root", password="123456",
-                               database="memberworkbench", charset="utf8mb4", autocommit=True)
+        conn = get_mw_connection(use_dict=False)
+        conn.autocommit(True)
         try:
             with conn.cursor() as cur:
                 cur.execute(
@@ -151,7 +142,7 @@ def confirm():
         try:
             p = subprocess.run([PY, GOVERN, "--write"], capture_output=True, text=True,
                                encoding="utf-8", errors="replace",
-                               timeout=600, cwd=r"D:\ProjectDevelopment\excel-splitter",
+                               timeout=600, cwd=BASE_DIR,
                                env={**os.environ, "PYTHONIOENCODING": "utf-8"})
             gov = "ok" if p.returncode == 0 else "fail: " + (p.stderr or "")[-300:]
             if p.returncode == 0:
