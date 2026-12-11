@@ -36,7 +36,7 @@ def test_index_loads_apple_design_tokens():
     assert 'data-module="home"' in html
     home_css = client.get("/static/home.css")
     assert home_css.status_code == 200
-    assert ".home-hero" in home_css.get_data(as_text=True)
+    assert ".home-poster" in home_css.get_data(as_text=True)
 
     assert "/static/hero-promo.jpg" in html
     hero_img = client.get("/static/hero-promo.jpg")

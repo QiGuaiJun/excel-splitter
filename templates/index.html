@@ -217,7 +217,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
 <link rel="stylesheet" href="/static/exceptions.css?v=apple1">
 <link rel="stylesheet" href="/static/quickentry.css?v=apple1">
 <link rel="stylesheet" href="/static/roster_audit.css?v=apple1">
-<link rel="stylesheet" href="/static/home.css?v=apple2">
+<link rel="stylesheet" href="/static/home.css?v=apple3">
 </head>
 <body>
 <div class="app">
@@ -297,102 +297,11 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
     </div>
 
     <div class="stage">
-      <!-- 官网风格默认首页 -->
+      <!-- 官网风格默认首页（纯宣传海报） -->
       <section class="panel show" data-module="home">
-        <div class="home-page">
-          <div class="home-hero">
-            <div class="home-eyebrow">DataForge · 本地智能数据工坊</div>
-            <h1 class="home-title">数据流转，化繁为简。</h1>
-            <div class="home-lead">采集、治理、分析、脱敏分发，一站式本地处理。文件全程留在你的电脑，安全且飞快。</div>
-            <div class="home-cta">
-              <button class="btn btn-primary" type="button" onclick="goStep(1)">开始数据分发</button>
-              <button class="btn btn-ghost" type="button" onclick="goModule('analysis')">进入分析清单</button>
-              <button class="btn btn-ghost" type="button" onclick="goModule('sources')">查看数仓状态</button>
-            </div>
-          </div>
-
-          <div class="home-visual">
-            <img src="/static/hero-promo.jpg" alt="DataForge 未来感光学数据分流主视觉">
-            <div class="home-visual-caption"><i></i>DATAFORGE ENGINE · 原始数据流 → 精密分流 → 可信交付</div>
-          </div>
-
-          <div class="home-metrics" id="homeMetrics">
-            <div class="home-metric">
-              <div class="hm-label">人员主档</div>
-              <div class="hm-val" id="hmPerson">—</div>
-              <div class="hm-sub" id="hmPersonSub">dim_person</div>
-            </div>
-            <div class="home-metric">
-              <div class="hm-label">线下小票</div>
-              <div class="hm-val" id="hmTicket">—</div>
-              <div class="hm-sub" id="hmTicketSub">dim_ticket</div>
-            </div>
-            <div class="home-metric">
-              <div class="hm-label">商品字典</div>
-              <div class="hm-val" id="hmGoods">—</div>
-              <div class="hm-sub" id="hmGoodsSub">dim_goods_dict</div>
-            </div>
-            <div class="home-metric">
-              <div class="hm-label">系统引擎</div>
-              <div class="hm-val" id="hmEngine">检测中</div>
-              <div class="hm-sub" id="hmEngineSub">MySQL · 监测服务</div>
-            </div>
-          </div>
-
-          <div class="home-section-head">
-            <h2>核心工作流</h2>
-            <span>点击卡片直达对应模块</span>
-          </div>
-
-          <div class="home-bento-top">
-            <div class="bento-card featured" onclick="goStep(1)">
-              <div class="bento-tag">高频工具 · 6 步向导</div>
-              <h3>智能数据分发</h3>
-              <p>从本地 Excel 或数仓直接选表，按市场/部门一键拆分多份文件。自动保留源表底色、冻结首行、生成红色汇总标签页，支持正则精准脱敏。</p>
-              <div class="bento-pills">
-                <span>多子表合并</span><span>正则脱敏</span><span>拖拽排序汇总</span><span>配置模板复用</span>
-              </div>
-              <div class="bento-link">立即拆分文件 →</div>
-            </div>
-
-            <div class="bento-card featured" onclick="goModule('analysis')">
-              <div class="bento-tag">核心引擎 · 自动化流水线</div>
-              <h3>业务分析清单</h3>
-              <p>一键运行「积分加钱购」「企微客户添加」「一键关系」三层匹配，自动关联花名册、小票与人工干预记忆，秒级产出健康值打分表。</p>
-              <div class="bento-pills">
-                <span>积分加钱购</span><span>企微客户添加</span><span>一键关系</span><span>实时进度追踪</span>
-              </div>
-              <div class="bento-link">打开分析清单 →</div>
-            </div>
-          </div>
-
-          <div class="home-bento-bottom">
-            <div class="bento-card compact" onclick="goModule('sources')">
-              <div class="bento-tag">数据底座</div>
-              <h3>数据采集与花名册</h3>
-              <p>总览数仓底表最新同步状态，支持 OA 截图 OCR 快速录入与全量字段级变更审计。</p>
-              <div class="bento-link">查看数据源 →</div>
-            </div>
-
-            <div class="bento-card compact" onclick="goModule('exceptions')">
-              <div class="bento-tag">质量治理</div>
-              <h3>异常工作台</h3>
-              <p>集中呈现全库健康值 ≤70 分的低置信订单，支持一键人工改判并持久记忆。</p>
-              <div class="bento-link">处理异常订单 →</div>
-            </div>
-
-            <div class="bento-card compact" onclick="goModule('logs')">
-              <div class="bento-tag">全链路追溯</div>
-              <h3>运行历史</h3>
-              <p>完整留痕每次分析批次的耗时、命中率、规则快照与异常原因，随时复查与下载。</p>
-              <div class="bento-link">浏览运行记录 →</div>
-            </div>
-          </div>
-
-          <div class="home-foot">
-            <span>🔒 100% 本机离线处理，数据不出内网</span>
-            <span>⚡ 高速 Excel 引擎 · 万行秒级读写</span>
-            <span>🗄️ memberworkbench 统一数仓驱动</span>
+        <div class="home-poster">
+          <div class="home-poster-frame">
+            <img src="/static/hero-promo.jpg?v=2" alt="数据工坊 · DataForge 宣传主视觉">
           </div>
         </div>
       </section>
