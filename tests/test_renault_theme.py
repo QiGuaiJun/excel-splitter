@@ -37,3 +37,8 @@ def test_index_loads_apple_design_tokens():
     home_css = client.get("/static/home.css")
     assert home_css.status_code == 200
     assert ".home-hero" in home_css.get_data(as_text=True)
+
+    assert "/static/hero-promo.jpg" in html
+    hero_img = client.get("/static/hero-promo.jpg")
+    assert hero_img.status_code == 200
+    assert len(hero_img.data) > 10000
