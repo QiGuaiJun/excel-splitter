@@ -22,24 +22,18 @@ import threading
 from flask import Flask, jsonify, render_template
 
 from api.analysis import bp as analysis_bp
-from api.collect import bp as collect_bp
 from api.delivery import bp as delivery_bp
 from api.distribute import bp as distribute_bp  # noqa: F401
-from api.logs import bp as logs_bp
 from api.onekey_relation import bp as onekey_relation_bp
 from api.qwkh import bp as qwkh_bp
 from api.quickentry import bp as quickentry_bp
 from api.roster_audit import bp as roster_audit_bp
-from api.sources import bp as sources_bp
 from api.warehouse import bp as warehouse_bp
 
 
 app = Flask(__name__)
 
 # 注册蓝图
-app.register_blueprint(sources_bp, url_prefix="/api")
-app.register_blueprint(collect_bp, url_prefix="/api")
-app.register_blueprint(logs_bp, url_prefix="/api")
 app.register_blueprint(distribute_bp, url_prefix="/api")
 app.register_blueprint(analysis_bp, url_prefix="/api")
 app.register_blueprint(delivery_bp, url_prefix="/api")

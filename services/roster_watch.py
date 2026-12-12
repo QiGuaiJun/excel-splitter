@@ -17,21 +17,20 @@ import os
 import subprocess
 import sys
 
+from api.paths_config import ROSTER_WATCH_STATE_FILE, get_govern_script
+from db.memberworkbench import get_mw_connection
 from services import srcpaths
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-GOVERN = r"D:\ProjectDevelopment\excel-splitter\scripts\govern_person.py"
+GOVERN = get_govern_script()
 PY = sys.executable
-DB = dict(host="127.0.0.1", port=3306, user="root", password="123456",
-          database="memberworkbench", charset="utf8mb4")
 STABLE_SECONDS = 30
-STATE_FILE = r"D:\ProjectDevelopment\excel-splitter\data\roster_watch_state.json"
+STATE_FILE = ROSTER_WATCH_STATE_FILE
 
 
 def _conn():
-    import pymysql
-    return pymysql.connect(cursorclass=pymysql.cursors.DictCursor, **DB)
+    return get_mw_connection(use_dict=True)
 
 
 def check_pending():
@@ -61,15 +60,9 @@ def _is_stable(src, now=None):
 
 
 def run_governance():
-    """跑一次治理（重放判断记忆）。返回 (ok, msg)。"""
-    try:
-        p = subprocess.run([PY, GOVERN, "--write"], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=600,
-                           cwd=r"D:\ProjectDevelopment\excel-splitter",
-                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-        return (True, "治理成功") if p.returncode == 0 else (False, (p.stderr or "")[-300:])
-    except Exception as e:
-        return False, str(e)[:300]
+    """跑一次治理（优先同进程直调，重放判断记忆）。返回 (ok, msg)。"""
+    from services.roster_govern import trigger_governance
+    return trigger_governance(GOVERN)
 
 
 def mark_done():

@@ -97,13 +97,13 @@
     el.innerHTML = `
       <div class="ex-kpi"><div class="l">待处理异常（≤70 分）</div>
         <div class="n">${pending}<small>单</small></div>
-        <div class="bar"><i style="width:100%;background:#ff3b30"></i></div></div>
+        <div class="bar"><i style="width:100%;background:var(--err)"></i></div></div>
       <div class="ex-kpi ok"><div class="l">当前筛选命中</div>
         <div class="n">${EX.matched}<small>单</small></div>
         <div class="bar"><i style="width:${pending?Math.round(EX.matched/pending*100):0}%"></i></div></div>
       <div class="ex-kpi"><div class="l">原因类型</div>
         <div class="n">${EX.byReason.length}<small>类</small></div>
-        <div class="bar"><i style="width:100%;background:#0a84ff"></i></div></div>
+        <div class="bar"><i style="width:100%;background:var(--blue)"></i></div></div>
       <div class="ex-kpi"><div class="l">涉及市场</div>
         <div class="n">${EX.byMarket.length}<small>个</small></div>
         <div class="bar"><i style="width:100%;background:#ff9f0a"></i></div></div>`;
@@ -127,7 +127,7 @@
       <button class="ex-chip ${EX.filterReason?'':'on'}" onclick="EX_filter('reason','')">全部 ${EX.total}</button>
       ${reasonChips}
       <span class="spacer"></span>
-      <button class="ex-chip" onclick="EX_refresh()">🔄 刷新</button>`;
+      <button class="ex-chip" onclick="EX_refresh()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 10-2.34 5.66M20 12V6m0 6h-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>刷新</button>`;
     const el2 = $("exFiltersMarket");
     if(el2){
       el2.innerHTML = `

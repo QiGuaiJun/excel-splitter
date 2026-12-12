@@ -23,8 +23,16 @@ import time
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-CFG_PATH = r"D:\ProjectDevelopment\源目录配置.json"
-GOVERN = r"D:\ProjectDevelopment\excel-splitter\scripts\govern_person.py"
+from api.paths_config import (
+    BASE_DIR,
+    MARKET_EXT_CONFIG_PATH,
+    get_govern_script,
+    get_local_config,
+    get_roster_root,
+)
+
+CFG_PATH = get_local_config()["paths"]["legacy_source_config"]
+GOVERN = get_govern_script()
 PY = sys.executable
 IMG_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
 SCAN_SECONDS = 5
@@ -52,9 +60,8 @@ _SHORT_TO_HEADER = {
 # 否则治理 norm_dept() 认不出会误判成「职能部门」。
 def _load_market_map():
     try:
-        import json
-        cfg = json.load(open(r"D:\ProjectDevelopment\excel-splitter\configs\市场映射-扩展.json",
-                             encoding="utf-8"))
+        with open(MARKET_EXT_CONFIG_PATH, encoding="utf-8") as f:
+            cfg = json.load(f)
         return cfg.get("部门映射", cfg)
     except Exception:
         return {}
@@ -92,7 +99,7 @@ def _fill_dept_from_market(rec):
 
 def paths():
     """从统一配置解析 (待录入目录, 已完成目录, 员工花名册.xlsx)。"""
-    root = r"D:\工作\森宇\资源文件\人员花名册"
+    root = get_roster_root()
     in_sub, done_sub, main_sub = "人员信息录入", "已完成", "花名册主表"
     pending_name = "已录入"
     try:
@@ -278,23 +285,17 @@ def _audit_quick_records(records, voucher_note=""):
 
 
 def _run_governance():
-    """跑一次治理（重放判断记忆）。返回 (ok, msg)。"""
-    try:
-        p = subprocess.run([PY, GOVERN, "--write"], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=600,
-                           cwd=r"D:\ProjectDevelopment\excel-splitter",
-                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-        if p.returncode == 0:
-            # 顺带把花名册/人事表的「待治理」翻成成功（避免"没刷新"错觉）
-            try:
-                from api.quickentry import mark_governance_done
-                n = mark_governance_done()
-                return True, "治理成功；同步状态更新 %d 条" % (n if n >= 0 else 0)
-            except Exception:
-                return True, "治理成功"
-        return False, "治理失败: " + (p.stderr or "")[-300:]
-    except Exception as e:
-        return False, "治理异常: " + str(e)[:300]
+    """跑一次治理（优先同进程直调，重放判断记忆）。返回 (ok, msg)。"""
+    from services.roster_govern import trigger_governance
+    ok, msg = trigger_governance(GOVERN)
+    if ok:
+        try:
+            from api.quickentry import mark_governance_done
+            n = mark_governance_done()
+            return True, "%s；同步状态更新 %d 条" % (msg, n if n >= 0 else 0)
+        except Exception:
+            return True, msg
+    return False, "治理失败: " + msg
 
 
 def tick():

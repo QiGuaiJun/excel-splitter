@@ -6,15 +6,18 @@
 import os, subprocess, sys, tempfile
 from flask import Blueprint, jsonify, request
 
+from api.paths_config import BASE_DIR, get_govern_script
+from db.memberworkbench import get_mw_connection
 from services import ollama_client, quick_extract, quick_match, quick_ocr, quick_write
 from services import srcpaths
 
 bp = Blueprint("quickentry", __name__)
-GOVERN = r"D:\ProjectDevelopment\excel-splitter\scripts\govern_person.py"
+# 治理脚本与源文件路径都走唯一出处：GOVERN 由 paths_config 解析（最终指向
+# scripts/govern_person.py），SOURCE 由 services/srcpaths 解析。
+# 以前 quickentry 与 roster_watch 各有一份 _source_path() 副本，只差一行 import，
+# 是「同一信息多个出处」的典型，已删除（2026-12-11）。
+GOVERN = get_govern_script()
 PY = sys.executable
-
-# 源文件路径统一由 services.srcpaths 解析（以前这里有一份 _source_path 副本，
-# 与 services/roster_watch.py 的副本只差一行 import，容易改一处漏一处）。
 SOURCE = srcpaths.roster_source()
 
 
@@ -45,9 +48,8 @@ def mark_governance_done():
     因此一次成功治理即覆盖所有待治理项。返回更新条数，异常返回 -1（不阻断入库）。
     """
     try:
-        import pymysql
-        conn = pymysql.connect(host="127.0.0.1", port=3306, user="root", password="123456",
-                               database="memberworkbench", charset="utf8mb4", autocommit=True)
+        conn = get_mw_connection(use_dict=False)
+        conn.autocommit(True)
         try:
             with conn.cursor() as cur:
                 cur.execute(
@@ -135,18 +137,13 @@ def confirm():
     r = quick_write.apply_changes(changes, SOURCE)
     gov = "skipped"
     if r["ok"]:
-        try:
-            p = subprocess.run([PY, GOVERN, "--write"], capture_output=True, text=True,
-                               encoding="utf-8", errors="replace",
-                               timeout=600, cwd=r"D:\ProjectDevelopment\excel-splitter",
-                               env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-            gov = "ok" if p.returncode == 0 else "fail: " + (p.stderr or "")[-300:]
-            if p.returncode == 0:
-                n = mark_governance_done()
-                if n >= 0:
-                    gov += "；同步状态已更新 %d 条" % n
-        except Exception as e:
-            gov = "fail: " + str(e)[:200]
+        from services.roster_govern import trigger_governance
+        ok_gov, msg_gov = trigger_governance(GOVERN, source_path=SOURCE)
+        gov = "ok" if ok_gov else "fail: " + msg_gov
+        if ok_gov:
+            n = mark_governance_done()
+            if n >= 0:
+                gov += "；同步状态已更新 %d 条" % n
     return jsonify({"ok": r["ok"], "data": {
         "backup_path": r["backup_path"], "governance": gov, "error": r["error"],
     }})

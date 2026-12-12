@@ -2,6 +2,28 @@
 """变更记录 API 测试（Flask test_client）。"""
 import pytest
 from app import app
+from db.memberworkbench import get_mw_connection
+from services import roster_audit as ra
+
+
+@pytest.fixture(scope="module", autouse=True)
+def seed_audit_batch():
+    """自建测试批次与明细，确保空库与正式库都能独立通过。"""
+    bid = ra.start_batch(ra.SRC_MIGRATE, summary="API自测批次", voucher="test-api-v1")
+    ra.add_change(
+        bid, name="__API测试人", phone="13900011122", field="岗位角色",
+        old="兼职", new="专职", operator="测试", source=ra.SRC_MIGRATE,
+    )
+    ra.end_batch(bid, status=ra.ST_OK, total=1, ok=1, fail=0)
+    try:
+        yield bid
+    finally:
+        c = get_mw_connection()
+        with c.cursor() as cur:
+            cur.execute("DELETE FROM log_roster_change WHERE 批次ID=%s", (bid,))
+            cur.execute("DELETE FROM log_roster_batch WHERE 批次ID=%s", (bid,))
+        c.commit()
+        c.close()
 
 
 @pytest.fixture
@@ -16,7 +38,7 @@ def test_batches(client):
     assert r.status_code == 200
     j = r.get_json()
     assert j["ok"] and isinstance(j["data"], list)
-    assert len(j["data"]) > 0  # 迁移历史14批
+    assert len(j["data"]) >= 1
     assert "批次ID" in j["data"][0] and "状态" in j["data"][0]
 
 
@@ -55,7 +77,7 @@ def test_person_trace_empty(client):
 def test_summary(client):
     r = client.get("/api/roster-audit/summary")
     j = r.get_json()
-    assert j["ok"] and j["data"]["batches"] >= 14 and j["data"]["changes"] >= 4420
+    assert j["ok"] and j["data"]["batches"] >= 1 and j["data"]["changes"] >= 1
 
 
 def test_export(client):

@@ -38,36 +38,46 @@ def test_batch_lifecycle():
 
 def test_snapshot_and_diff():
     from db.memberworkbench import get_mw_connection
+
+    biz_key = "__test_snap_biz_001"
     c = get_mw_connection()
     with c.cursor() as cur:
-        cur.execute("SELECT id FROM dim_person LIMIT 1")
-        pid = cur.fetchone()["id"]
-    c.close()
-
-    sid = ra.take_snapshot(source="测试快照")
-    assert sid and sid > 0
-    snap = ra.get_snapshot(sid)
-    assert isinstance(snap, list) and len(snap) > 0
-
-    # 造一个字段变化
-    c = get_mw_connection()
-    with c.cursor() as cur:
-        cur.execute("SELECT 岗位角色 FROM dim_person WHERE id=%s", (pid,))
-        old = cur.fetchone()["岗位角色"]
-        cur.execute("UPDATE dim_person SET 岗位角色='__TEST__' WHERE id=%s", (pid,))
+        cur.execute("DELETE FROM dim_person WHERE 业务键=%s", (biz_key,))
+        cur.execute(
+            "INSERT INTO dim_person (业务键, 员工姓名, 所在部门, 归属市场, 岗位角色, 在职状态) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            (biz_key, "__快照测试人", "杭州郊区商务商超", "杭州郊区商务商超", "专职", "在职"),
+        )
+        pid = cur.lastrowid
     c.commit()
     c.close()
 
-    bid = ra.start_batch(ra.SRC_MANUAL, summary="测试对比")
-    n = ra.diff_and_log(sid, bid, source=ra.SRC_MANUAL)
-    assert n >= 1, "应至少捕获一处变化"
+    sid = None
+    bid = None
+    try:
+        sid = ra.take_snapshot(source="测试快照")
+        assert sid and sid > 0
+        snap = ra.get_snapshot(sid)
+        assert isinstance(snap, list) and len(snap) > 0
 
-    # 还原
-    c = get_mw_connection()
-    with c.cursor() as cur:
-        cur.execute("UPDATE dim_person SET 岗位角色=%s WHERE id=%s", (old, pid))
-        cur.execute("DELETE FROM log_roster_change WHERE 批次ID=%s", (bid,))
-        cur.execute("DELETE FROM log_roster_batch WHERE 批次ID=%s", (bid,))
-        cur.execute("DELETE FROM roster_snapshot WHERE 快照ID=%s", (sid,))
-    c.commit()
-    c.close()
+        # 造一个字段变化
+        c = get_mw_connection()
+        with c.cursor() as cur:
+            cur.execute("UPDATE dim_person SET 岗位角色='__TEST__' WHERE id=%s", (pid,))
+        c.commit()
+        c.close()
+
+        bid = ra.start_batch(ra.SRC_MANUAL, summary="测试对比")
+        n = ra.diff_and_log(sid, bid, source=ra.SRC_MANUAL)
+        assert n >= 1, "应至少捕获一处变化"
+    finally:
+        c = get_mw_connection()
+        with c.cursor() as cur:
+            cur.execute("DELETE FROM dim_person WHERE id=%s", (pid,))
+            if bid:
+                cur.execute("DELETE FROM log_roster_change WHERE 批次ID=%s", (bid,))
+                cur.execute("DELETE FROM log_roster_batch WHERE 批次ID=%s", (bid,))
+            if sid:
+                cur.execute("DELETE FROM roster_snapshot WHERE 快照ID=%s", (sid,))
+        c.commit()
+        c.close()

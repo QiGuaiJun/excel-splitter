@@ -38,9 +38,18 @@ try:
 except Exception:
     _SUB_MAIN = _SUB_AUX = _SUB_HR = ""
 
+# --source 指定的显式花名册路径（调用方如 services/roster_govern.trigger_governance
+# 会把「源文件路径」传进来）。为空时按配置解析，行为与历史一致。
+_SOURCE_OVERRIDE = ""
+
 
 def _find_src(filename):
-    """按配置找源文件：主表/辅助表/人事表子目录优先，找不到回根目录。"""
+    """按配置找源文件：主表/辅助表/人事表子目录优先，找不到回根目录。
+
+    filename 为员工花名册.xlsx 且调用方显式指定了 --source 时，优先用指定路径。
+    """
+    if _SOURCE_OVERRIDE and filename == "员工花名册.xlsx":
+        return _SOURCE_OVERRIDE
     dirs = [d for d in (_SUB_MAIN, _SUB_AUX, _SUB_HR) if d]
     for d in dirs:
         p = os.path.join(BASE_DIR, d, filename)
@@ -607,9 +616,13 @@ def build():
 
 
 def main():
+    global _SOURCE_OVERRIDE
     ap = argparse.ArgumentParser()
     ap.add_argument("--write", action="store_true")
+    ap.add_argument("--source", default="", help="可选：显式指定员工花名册.xlsx 路径")
     args = ap.parse_args()
+    if args.source:
+        _SOURCE_OVERRIDE = args.source
 
     persons, conflicts, stat, fail_dept, hr_name = build()
 
