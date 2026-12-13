@@ -1,5 +1,5 @@
 /* ============================================================
-   Apple 极简纯白画布 + 16:9 悬浮暗夜影院视频屏
+   Apple 极简纯白画布 + 16:9 悬浮宣传主视觉海报
    ============================================================ */
 
 .stage.home-full {
@@ -43,16 +43,12 @@
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.14), 0 4px 16px rgba(0, 0, 0, 0.06);
 }
 
-.home-poster-frame video,
 .home-poster-frame img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 52%;
-}
-
-.home-poster-frame img {
+  object-position: center;
   animation: heroFloat 14s ease-in-out infinite;
   will-change: transform;
 }

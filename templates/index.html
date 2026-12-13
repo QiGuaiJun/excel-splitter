@@ -221,7 +221,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
 <link rel="stylesheet" href="/static/exceptions.css?v=apple2">
 <link rel="stylesheet" href="/static/quickentry.css?v=apple1">
 <link rel="stylesheet" href="/static/roster_audit.css?v=apple1">
-<link rel="stylesheet" href="/static/home.css?v=apple9">
+<link rel="stylesheet" href="/static/home.css?v=apple10">
 </head>
 <body>
 <div class="app">
@@ -301,7 +301,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
     </div>
 
     <div class="stage">
-      <!-- 官网风格默认首页（纯宣传海报 + 实时动态光效 / 自动支持 hero-promo.mp4） -->
+      <!-- 官网风格默认首页（纯宣传海报 + 实时动态光效） -->
       <section class="panel show" data-module="home">
         <div class="home-poster">
           <div class="home-poster-frame" id="homePosterFrame">
@@ -1433,23 +1433,11 @@ renderNav();
   refreshHealth();
   setInterval(refreshHealth, 60000);
 
-  /* 首页动态效果：若存在 /static/hero-promo.mp4 自动无缝循环播视频；否则在海报上叠加 60fps 光粒数据流 */
+  /* 首页动态效果：在主视觉海报上叠加 60fps 光粒数据流 */
   (function initHomeMotion(){
-    const frame = document.getElementById("homePosterFrame");
     const canvas = document.getElementById("homePosterFx");
-    if(!frame || !canvas) return;
-    fetch("/static/hero-promo.mp4", { method: "HEAD" }).then(r => {
-      if(r.ok){
-        const v = document.createElement("video");
-        v.src = "/static/hero-promo.mp4";
-        v.poster = "/static/hero-promo.jpg?v=3";
-        v.autoplay = true; v.loop = true; v.muted = true; v.playsInline = true;
-        frame.innerHTML = "";
-        frame.appendChild(v);
-        return;
-      }
-      startCanvasFx(canvas);
-    }).catch(() => startCanvasFx(canvas));
+    if(!canvas) return;
+    startCanvasFx(canvas);
 
     function startCanvasFx(cv){
       const ctx = cv.getContext("2d");
