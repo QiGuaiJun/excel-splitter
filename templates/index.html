@@ -221,21 +221,15 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
 <link rel="stylesheet" href="/static/exceptions.css?v=apple2">
 <link rel="stylesheet" href="/static/quickentry.css?v=apple1">
 <link rel="stylesheet" href="/static/roster_audit.css?v=apple1">
-<link rel="stylesheet" href="/static/home.css?v=apple11">
 </head>
 <body>
 <div class="app">
   <aside>
-    <div class="brand" style="cursor:pointer" onclick="goModule('home')" title="返回工作台首页">
+    <div class="brand">
       <div class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="4" y="13" width="4" height="7" rx="1.2" fill="#fff"/><rect x="10" y="6" width="4" height="14" rx="1.2" fill="#fff"/><rect x="16" y="10" width="4" height="10" rx="1.2" fill="#2997ff"/></svg></div>
       <div><h1>数据工坊</h1><p>采集 · 清洗 · 计算 · 分发</p></div>
     </div>
     <nav class="nav" id="nav">
-      <div class="nav-section" style="margin-bottom:10px">
-        <div class="nav-item active" id="navHome" onclick="goModule('home')">
-          <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5.5v-6.5h-5V21H4a1 1 0 01-1-1v-9.5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span class="nav-label">首页</span>
-        </div>
-      </div>
       <div class="nav-section">
         <div class="nav-title">数据与分析</div>
         <div class="nav-item has-sub collapsed" id="navSources" onclick="toggleCollect()">
@@ -301,15 +295,6 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
     </div>
 
     <div class="stage">
-      <!-- 官网风格默认首页（纯静态宣传海报） -->
-      <section class="panel show" data-module="home">
-        <div class="home-poster">
-          <div class="home-poster-frame" id="homePosterFrame">
-            <img id="homePosterImg" src="/static/hero-promo.jpg?v=3" alt="数据工坊 · DataForge 宣传主视觉">
-          </div>
-        </div>
-      </section>
-
       <section class="panel" data-module="sources">
         <div class="src-panel-wrap" id="srcPanelWrap"></div>
       </section>
@@ -334,7 +319,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
       </section>
 
       <!-- 1 文件+子表 -->
-      <section class="panel" data-step="1">
+      <section class="panel show" data-step="1">
         <div class="card">
           <h3>选择 Excel 文件</h3>
           <p class="desc">支持 .xlsx / .xls / .xlsm，文件仅在本机读取。</p>
@@ -602,7 +587,6 @@ function renderNav(){
   if(['sources','quickentry','audit'].includes(currentModule))$("navSources")&&$("navSources").classList.add("active");
   if(currentModule==='distribute')$("navDistribute")&&$("navDistribute").classList.add("active");
   if(currentModule==='analysis')$("navAnalysis")&&$("navAnalysis").classList.add("active");
-  if(currentModule==='home')$("navHome")&&$("navHome").classList.add("active");
   if(currentModule==='exceptions')$("navExceptions")&&$("navExceptions").classList.add("active");
   if(currentModule==='logs')$("navLogs")&&$("navLogs").classList.add("active");
 }
@@ -611,12 +595,9 @@ const DEMO_CONTACT="";   /* 填邮箱 / 企微 / 表单链接后，“预约演�
 function updateIntro(){
   const intro=$("intro"); if(!intro) return;
   const hasData=!!(S.data&&S.data.sheets&&S.data.sheets.length);
-  const isHome=currentModule==='home';
   const distIntro=currentModule==='distribute'&&S.step===1&&!hasData;
   intro.style.display=distIntro?"":"none";
-  const tb=$("topbar"); if(tb) tb.style.display=(distIntro||isHome)?"none":"flex";
-  const ft=document.querySelector(".footer"); if(ft) ft.style.display=isHome?"none":"flex";
-  const st=document.querySelector(".stage"); if(st) st.classList.toggle("home-full", isHome);
+  const tb=$("topbar"); if(tb) tb.style.display=distIntro?"none":"flex";
 }
 function toggleTpl(){
   const bar=$("tplbar"), arrow=$("tplArrow"); if(!bar) return;
@@ -1293,7 +1274,7 @@ $("tplSave").onclick=saveTpl;
 $("tplRename").onclick=renameTpl;
 $("tplDel").onclick=delTpl;
 loadTpls();
-renderNav();
+renderNav();goStep(1);
 </script>
 <!-- 预约演示弹窗 -->
 <div class="modal-mask" id="demoModal">
