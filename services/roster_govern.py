@@ -17,6 +17,10 @@ import json
 import os
 import sys
 
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
 from api.paths_config import BASE_DIR, MARKET_EXT_CONFIG_PATH, get_roster_file
 from db.memberworkbench import get_mw_connection
 from services.fast_excel import _cell_to_str, read_rows_fast
@@ -189,6 +193,4 @@ def main():
 
 
 if __name__ == "__main__":
-    if BASE_DIR not in sys.path:
-        sys.path.insert(0, BASE_DIR)
     main()

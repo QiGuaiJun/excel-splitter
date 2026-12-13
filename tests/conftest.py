@@ -35,39 +35,24 @@ def _mysql_reachable(host: str, port: int, timeout: float = 0.4) -> bool:
 
 
 def mysql_reachable_from_config(timeout: float = 0.4) -> bool:
-    """读取 config/database.json 并探测 MySQL TCP 是否可达。
+    """读取统一配置（api.paths_config）并探测 MySQL 3306 TCP 是否可达。
 
     用于模块顶层 pytest.importorskip / pytest.skip：
     把"DB 不可达"在收集阶段就消化掉，不进入 setup 阶段抛 ERROR。
     """
-    cfg_path = os.path.join(BASE_DIR, "config", "database.json")
-    if not os.path.exists(cfg_path):
-        return False
     try:
-        import json
-
-        with open(cfg_path, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
+        from api.paths_config import get_mysql_config
+        cfg = get_mysql_config()
     except Exception:
         return False
     return _mysql_reachable(
         cfg.get("host", "127.0.0.1"),
-        int(cfg.get("port", 3307)),
+        int(cfg.get("port", 3306)),
         timeout=timeout,
     )
 
 
 @pytest.fixture(scope="session")
 def mysql_available() -> bool:
-    """整个测试会话探测一次 MySQL 可达性。DAO/API/integration 用例按需 skip。"""
-    cfg_path = os.path.join(BASE_DIR, "config", "database.json")
-    if not os.path.exists(cfg_path):
-        return False
-    try:
-        import json
-
-        with open(cfg_path, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
-    except Exception:
-        return False
-    return _mysql_reachable(cfg.get("host", "127.0.0.1"), int(cfg.get("port", 3307)))
+    """整个测试会话探测一次 MySQL 可达性。DB/integration 用例按需 skip。"""
+    return mysql_reachable_from_config()

@@ -512,6 +512,10 @@ def fetch_markets(batch_no):
         with conn.cursor() as cur:
             cur.execute("SELECT DISTINCT 归属市场 FROM ads_qw_contact WHERE 批次号=%s ORDER BY 归属市场", (batch_no,))
             return [r["归属市场"] for r in cur.fetchall()]
+    except Exception as e:
+        if getattr(e, "args", None) and e.args[0] == 1146:
+            return []
+        raise
     finally:
         conn.close()
 
@@ -522,6 +526,10 @@ def fetch_logs(limit=20):
         with conn.cursor() as cur:
             cur.execute("SELECT * FROM log_qw_batch ORDER BY id DESC LIMIT %s", (int(limit),))
             return cur.fetchall()
+    except Exception as e:
+        if getattr(e, "args", None) and e.args[0] == 1146:
+            return []
+        raise
     finally:
         conn.close()
 
