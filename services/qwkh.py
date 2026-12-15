@@ -630,3 +630,105 @@ def export_excel(batch_no):
     finally:
         conn.close()
     return write_export_workbook(build_export_sheets(rows, keep, scfg))
+
+
+# ---------------------------------------------------------------------------
+# 待处理自动闭环（data-converter 检测变更 → log_sync 待处理 → 本模块 tick 自动跑批）
+# ---------------------------------------------------------------------------
+QW_STATE_FILE = os.path.join(BASE_DIR, "data", "qwkh_watch_state.json")
+QW_STABLE_SECONDS = 30
+
+
+def check_pending():
+    """返回企业微信「待处理」的 log_sync id 列表。"""
+    try:
+        conn = get_mw_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id FROM log_sync WHERE 维度类型='企业微信' AND 状态='待处理' ORDER BY id")
+                return [r["id"] for r in cur.fetchall()]
+        finally:
+            conn.close()
+    except Exception:
+        return []
+
+
+def _qw_is_stable(src, now=None, stable=QW_STABLE_SECONDS):
+    """源文件修改时间已过稳定期且无 ~$ 锁文件。now 可注入（测试用）。"""
+    try:
+        if os.path.exists(os.path.join(os.path.dirname(src), "~$" + os.path.basename(src))):
+            return False
+        now = now if now is not None else datetime.now().timestamp()
+        return (now - os.path.getmtime(src)) >= stable
+    except Exception:
+        return False
+
+
+def _qw_load_state(path=None):
+    path = path or QW_STATE_FILE
+    try:
+        return json.load(open(path, encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _qw_save_state(st, path=None):
+    path = path or QW_STATE_FILE
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        json.dump(st, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def mark_qw_done():
+    """把企业微信待处理的 log_sync 翻成成功。返回条数，异常 -1。"""
+    try:
+        conn = get_mw_connection()
+        conn.autocommit(True)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE log_sync SET 状态='成功', "
+                    "错误信息='企微客户添加已自动入库，批次入 ods/dwd/ads_qw_contact' "
+                    "WHERE 维度类型='企业微信' AND 状态='待处理'")
+                return cur.rowcount
+        finally:
+            conn.close()
+    except Exception:
+        return -1
+
+
+def qwkh_tick(src=None, state_path=None, now=None, stable=QW_STABLE_SECONDS):
+    """单轮：有待处理的企微文件 → 等稳定 → 跑 run_batch → 翻状态。
+
+    返回 status dict（同 roster_watch.tick 的口径，便于统一日志）。
+    """
+    src = src or os.path.join(SRC_DIR, "企业微信客户添加记录*.xlsx")
+    ids = check_pending()
+    if not ids:
+        return {"status": "idle"}
+    # 找到源目录里最新的匹配文件
+    import glob
+    files = [p for p in glob.glob(src) if not os.path.basename(p).startswith("~$")]
+    if not files:
+        return {"status": "no_file", "ids": ids}
+    latest = max(files, key=os.path.getmtime)
+    now = now if now is not None else datetime.now().timestamp()
+    st = _qw_load_state(state_path)
+    fp = "|".join(str(i) for i in ids)
+    if st.get("done_fp") == fp:
+        return {"status": "idle", "ids": ids}
+    if not _qw_is_stable(latest, now, stable):
+        return {"status": "waiting", "ids": ids, "file": os.path.basename(latest)}
+    res = run_batch(path=latest)
+    if not res.get("ok"):
+        if st.get("failed_fp") != fp:
+            st["failed_fp"] = fp
+            _qw_save_state(st, state_path)
+        return {"status": "failed", "ids": ids, "error": res.get("msg", "")}
+    n = mark_qw_done()
+    _qw_save_state({"done_fp": fp, "mark_pending": n < 0}, state_path)
+    return {"status": "done", "ids": ids, "marked": n,
+            "batch_no": res.get("batch_no"), "rows": res.get("rows")}

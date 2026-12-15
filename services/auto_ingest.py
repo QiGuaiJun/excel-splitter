@@ -493,6 +493,17 @@ def loop(stop_event=None):
                         wr.get("status"), wr.get("ids"), wr.get("error", "")))
             except Exception as we:
                 _log(paths()[0], "待治理自动处理异常: %s" % we)
+
+            # 企微客户添加自动闭环：data-converter 发现企业微信源文件变更落「待处理」
+            # 日志，这里等文件稳定后自动跑 qwkh.run_batch 入库并翻状态。
+            try:
+                from services import qwkh
+                qr = qwkh.qwkh_tick()
+                if qr.get("status") in ("done", "failed", "no_file"):
+                    _log(paths()[0], "企微客户添加自动处理: %s ids=%s %s" % (
+                        qr.get("status"), qr.get("ids"), qr.get("error", "")))
+            except Exception as qe:
+                _log(paths()[0], "企微客户添加自动处理异常: %s" % qe)
         except Exception as e:
             STATE["last_error"] = str(e)[:300]
             try:
