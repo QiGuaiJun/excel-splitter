@@ -168,3 +168,70 @@ def test_form_labels_never_become_name():
     for label in ["身份证号", "身份证住址", "学历", "手机号码", "促销员编号", "终端名称"]:
         assert label in guarded, "%s 未被任何标签集保护" % label
 
+
+# ---- 值单元格定点补读（2026-12-12 用户上传的「刘伟」入职截图）----
+# 现象：整图 OCR 读出了 44 行，标签「促销员姓名」读到了，但值「刘伟」整行漏检
+# （检测头对单独一个短名字的文本框不敏感，放大 2x/3x 仍漏），
+# 结果 missing 含姓名 → 自动录入报「必填字段缺失：姓名」并卡在已录入目录。
+# 修法：标签读到了但值为空时，把标签右侧单元格裁出来放大后单独识别。
+
+def _fake_boxes(n):
+    """造 n 个标签框：同一列、逐行向下。"""
+    return [[[560, 20 + i * 30], [620, 20 + i * 30], [620, 40 + i * 30], [560, 40 + i * 30]]
+            for i in range(n)]
+
+
+def test_value_ok_rejects_labels_and_ids():
+    from services.quick_ocr import _value_ok
+    assert _value_ok("姓名", "刘伟")
+    assert not _value_ok("姓名", "身份证号")      # 下一个标签
+    assert not _value_ok("姓名", "230606197501302425")  # 身份证号当姓名
+    assert not _value_ok("姓名", "促销员手机号")
+    assert not _value_ok("姓名", "")              # 空格子
+    assert not _value_ok("手机号", "T0000179")     # 非手机号
+    assert _value_ok("手机号", "18845998582")
+
+
+def test_recover_reads_right_cell_when_value_missing(tmp_path):
+    """标签有、值整行漏检 → 从右侧单元格补回姓名，missing 清空。"""
+    from PIL import Image
+    from services.quick_ocr import _recover_missing_values
+    img_path = str(tmp_path / "a.png")
+    Image.new("RGB", (900, 300), "white").save(img_path)
+
+    lines = ["健康顾问入职确认流程", "促销员类型", "专职", "促销员姓名",
+             "促销员手机号", "18845998582", "上岗日期", "2026-12-01"]
+    boxes = _fake_boxes(len(lines))
+    recs = [__import__("services.quick_extract", fromlist=["x"]).normalize_record(
+        {"姓名": "", "手机号": "18845998582", "岗位": "专职", "入职时间": "2026-12-01"})]
+    assert "姓名" in recs[0]["missing"]
+
+    class FakeEngine:
+        """_recover 只会拿裁出来的值单元格来问，统一答「刘伟」。"""
+        def __call__(self, im):
+            return ([[None, "刘伟", 0.99]], None)
+
+    _recover_missing_values(img_path, FakeEngine(), lines, boxes, recs)
+    assert recs[0]["姓名"] == "刘伟"
+    assert recs[0]["missing"] == []
+
+
+def test_recover_keeps_blank_when_cell_empty(tmp_path):
+    """姓名栏本身是空的（用户 12-08 场景）→ 补读不到就保持空，绝不编造。"""
+    from PIL import Image
+    from services.quick_ocr import _recover_missing_values
+    img_path = str(tmp_path / "b.png")
+    Image.new("RGB", (900, 300), "white").save(img_path)
+    lines = ["离职流程", "离职促销名称", "身份证号", "手机号码", "15026923056"]
+    boxes = _fake_boxes(len(lines))
+    from services.quick_extract import normalize_record
+    recs = [normalize_record({"姓名": "", "手机号": "15026923056"})]
+
+    class FakeEngine:
+        def __call__(self, im):
+            return ([[None, "身份证号", 0.9]], None)   # 若裁到的是下一个标签
+
+    _recover_missing_values(img_path, FakeEngine(), lines, boxes, recs)
+    assert recs[0]["姓名"] == ""
+    assert "姓名" in recs[0]["missing"]
+

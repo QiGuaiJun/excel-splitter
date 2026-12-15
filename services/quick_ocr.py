@@ -6,7 +6,7 @@
 """
 import re
 
-from services.quick_extract import normalize_record
+from services.quick_extract import FIELDS, normalize_record
 
 # OA 表单标签 → 字段（标签独立一行、值在下一行）
 # 注意：故意不含「发起人」「交接人」——办手续的人不是要录入的本人。
@@ -161,6 +161,104 @@ def ocr_lines_to_records(lines):
     return []
 
 
+# 兜底要用的字段：只补「有标签、但值整行没读到」的，绝不凭空造值。
+_RECOVER_FIELDS = {"姓名", "手机号", "部门", "市场", "岗位", "在职状态"}
+# 右侧值单元格的裁剪留白（像素）。gap 是标签框右边到值框左边的空隙，
+# 留太小会把标签本身或表格竖线带进去，导致裁出的长条被判定成「不是文字」。
+_VALUE_GAP = 16
+_VALUE_PAD_Y = 4
+_VALUE_UPSCALE = 4
+
+
+def _value_ok(field, text):
+    """补读到的值是否可信。宁可留空交人工，也不要把表格线/标签当值写进主档。"""
+    s = (text or "").strip()
+    if not s or len(s) > 40:
+        return False
+    if s in OA_LABELS or s in _FORM_LABELS:
+        return False
+    if "：" in s or ":" in s:          # 明显是另一行「标签：值」
+        return False
+    if field == "姓名":
+        if re.fullmatch(r"[\d\s\-./]+", s):   # 身份证号/编号
+            return False
+        if len(s) > 10:
+            return False
+    if field == "手机号":
+        if not re.fullmatch(r"1\d{10}", re.sub(r"[\s\-+]|^86", "", s)):
+            return False
+    return True
+
+
+def _read_right_value(img, engine, box):
+    """把标签右侧的表格单元格裁出来单独识别。
+
+    为什么需要：rapidocr 的检测头在整图上会把「单独一个短名字」的文本框漏掉
+    （实测「促销员姓名 / 刘伟」这一整行值，全图 44 行文字里没有它），
+    但把该单元格裁出来放大 4 倍单独识别就正确（刘伟）。
+    所以这里只对「标签读到了、值没读到」的字段做定点补读。
+    """
+    try:
+        from PIL import Image
+    except ImportError:
+        return ""
+    xs = [p[0] for p in box]
+    ys = [p[1] for p in box]
+    if not xs or not ys:
+        return ""
+    x0 = int(max(xs)) + _VALUE_GAP
+    y0 = max(0, int(min(ys)) - _VALUE_PAD_Y)
+    y1 = int(max(ys)) + _VALUE_PAD_Y
+    if x0 >= img.width or y1 <= y0:
+        return ""
+    crop = img.crop((x0, y0, img.width, y1))
+    crop = crop.resize((crop.width * _VALUE_UPSCALE, crop.height * _VALUE_UPSCALE),
+                       Image.LANCZOS)
+    try:
+        out = engine(crop)
+    except Exception:
+        return ""
+    texts = [it[1] for it in (out[0] or []) if len(it) >= 2 and (it[1] or "").strip()]
+    return texts[0].strip() if texts else ""
+
+
+def _recover_missing_values(path, engine, lines, boxes, recs):
+    """标签行读到了、值行整行漏检 → 定点补读右侧单元格。
+
+    只补 _RECOVER_FIELDS 里为空且能在图里定位到标签的字段。
+    任何异常都不许冒泡：补读是加分项，失败了退回「人工补全」的既有行为。
+    """
+    if not recs or not lines or not boxes or len(lines) != len(boxes):
+        return
+    try:
+        from PIL import Image
+        img = Image.open(path)
+        img.load()
+    except Exception:
+        return
+    label_idx = {}
+    for i, ln in enumerate(lines):
+        f = OA_LABELS.get((ln or "").strip())
+        if f in _RECOVER_FIELDS and f not in label_idx:
+            label_idx[f] = i
+    if not label_idx:
+        return
+    for r in recs:
+        raw = {k: r.get(k, "") for k in FIELDS}
+        changed = False
+        for field, i in label_idx.items():
+            if str(raw.get(field) or "").strip():
+                continue
+            val = _read_right_value(img, engine, boxes[i])
+            if not _value_ok(field, val):
+                continue
+            raw[field] = val
+            changed = True
+        if changed:
+            fixed = normalize_record(raw)
+            r.update(fixed)
+
+
 def recognize_image(path):
     """完整回退链路：rapidocr 读图 → 文字行 → 记录。
     延迟 import，未安装时给出明确提示（不崩在 import 阶段）。
@@ -174,7 +272,9 @@ def recognize_image(path):
     out = engine(path)
     rows = out[0] or []
     lines = [item[1] for item in rows if len(item) >= 2]
+    boxes = [item[0] for item in rows if len(item) >= 2]
     recs = ocr_lines_to_records(lines)
+    _recover_missing_values(path, engine, lines, boxes, recs)
     for r in recs:
         r["_ocr_lines"] = lines       # 原样带上，界面「全部原始信息」展示
     return recs
