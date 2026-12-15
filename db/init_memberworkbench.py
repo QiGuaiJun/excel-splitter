@@ -5,7 +5,12 @@
     python -m db.init_memberworkbench
 """
 import os
+import sys
 import pymysql
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
 from api.paths_config import BASE_DIR, get_mysql_config
 

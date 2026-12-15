@@ -31,14 +31,5 @@ def test_index_loads_apple_design_tokens():
     tokens_resp = client.get("/static/design-tokens.css")
     assert tokens_resp.status_code == 200
     assert "#0071e3" in tokens_resp.get_data(as_text=True)
-
-    assert "/static/home.css" in html
-    assert 'data-module="home"' in html
-    home_css = client.get("/static/home.css")
-    assert home_css.status_code == 200
-    assert ".home-poster" in home_css.get_data(as_text=True)
-
-    assert "/static/hero-promo.jpg" in html
-    hero_img = client.get("/static/hero-promo.jpg")
-    assert hero_img.status_code == 200
-    assert len(hero_img.data) > 10000
+    assert 'data-module="home"' not in html
+    assert "/static/home.css" not in html

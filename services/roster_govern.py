@@ -16,6 +16,16 @@ import os
 import subprocess
 import sys
 
+# sys.path 修正必须放在所有项目内 import 之前。
+# 远端 88fe36a 修的正是这个：此前把它写在 `if __name__ == "__main__":` 里，
+# 晚于 `from api.paths_config import ...` 执行，导致直接跑本文件报
+# `ModuleNotFoundError: No module named 'api'`（已实测复现）。
+# 注意：只吸收这一处 sys.path 修复；远端的 167 行简化治理实现不吸收——
+# 本模块按用户 2026-12-12 拍板只做分发，治理实现在 scripts/govern_person.py。
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
 from api.paths_config import BASE_DIR, get_govern_script
 
 
@@ -63,6 +73,4 @@ def main():
 
 
 if __name__ == "__main__":
-    if BASE_DIR not in sys.path:
-        sys.path.insert(0, BASE_DIR)
     main()

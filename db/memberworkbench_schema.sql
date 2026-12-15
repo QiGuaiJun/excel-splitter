@@ -284,10 +284,10 @@ CREATE TABLE IF NOT EXISTS `analysis_batch` (
   `订单总数` INT DEFAULT 0,
   `自购` INT DEFAULT 0,
   `顾客` INT DEFAULT 0,
-  `异常` INT DEFAULT 0,
+  `异常数` INT DEFAULT 0,
   `无法归属` INT DEFAULT 0,
   `商品未识别` INT DEFAULT 0,
-  `快照摘要` TEXT NULL,
+  `规则快照` TEXT NULL,
   `错误信息` TEXT NULL,
   `触发人` VARCHAR(64) NULL,
   PRIMARY KEY (`id`),
@@ -394,4 +394,44 @@ CREATE TABLE IF NOT EXISTS `roster_snapshot` (
   `行数` INT NOT NULL DEFAULT 0,
   `数据JSON` LONGTEXT NULL,
   PRIMARY KEY (`快照ID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 20. 企微客户添加清洗明细表
+CREATE TABLE IF NOT EXISTS `dwd_qw_contact` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `批次号` VARCHAR(64) NOT NULL,
+  `客户名称` VARCHAR(255) NULL,
+  `添加人` VARCHAR(128) NULL,
+  `添加人账号` VARCHAR(128) NULL,
+  `添加人所属部门` TEXT NULL,
+  `添加时间` VARCHAR(64) NULL,
+  `来源` VARCHAR(128) NULL,
+  `模糊市场` VARCHAR(128) NULL,
+  `归属市场` VARCHAR(128) NULL,
+  `门店编码` VARCHAR(64) NULL,
+  `门店名称` VARCHAR(255) NULL,
+  `匹配状态` VARCHAR(32) NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_qw_dwd_batch` (`批次号`),
+  INDEX `idx_qw_dwd_market` (`归属市场`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 21. 企微客户添加批次日志表
+CREATE TABLE IF NOT EXISTS `log_qw_batch` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `批次号` VARCHAR(64) NOT NULL UNIQUE,
+  `指纹` VARCHAR(32) NOT NULL,
+  `文件名` VARCHAR(255) NOT NULL,
+  `文件修改时间` DATETIME NULL,
+  `原始行数` INT NOT NULL DEFAULT 0,
+  `匹配成功数` INT NOT NULL DEFAULT 0,
+  `未找到数` INT NOT NULL DEFAULT 0,
+  `状态` VARCHAR(16) NOT NULL DEFAULT '运行中',
+  `错误信息` TEXT NULL,
+  `开始时间` DATETIME NULL,
+  `结束时间` DATETIME NULL,
+  `耗时秒` INT NOT NULL DEFAULT 0,
+  `触发人` VARCHAR(64) NULL,
+  INDEX `idx_qw_log_fp` (`指纹`),
+  INDEX `idx_qw_log_start` (`开始时间`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

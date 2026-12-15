@@ -221,21 +221,15 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
 <link rel="stylesheet" href="/static/exceptions.css?v=apple2">
 <link rel="stylesheet" href="/static/quickentry.css?v=apple1">
 <link rel="stylesheet" href="/static/roster_audit.css?v=apple1">
-<link rel="stylesheet" href="/static/home.css?v=apple9">
 </head>
 <body>
 <div class="app">
   <aside>
-    <div class="brand" style="cursor:pointer" onclick="goModule('home')" title="返回工作台首页">
+    <div class="brand">
       <div class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="4" y="13" width="4" height="7" rx="1.2" fill="#fff"/><rect x="10" y="6" width="4" height="14" rx="1.2" fill="#fff"/><rect x="16" y="10" width="4" height="10" rx="1.2" fill="#2997ff"/></svg></div>
       <div><h1>数据工坊</h1><p>采集 · 清洗 · 计算 · 分发</p></div>
     </div>
     <nav class="nav" id="nav">
-      <div class="nav-section" style="margin-bottom:10px">
-        <div class="nav-item active" id="navHome" onclick="goModule('home')">
-          <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5.5v-6.5h-5V21H4a1 1 0 01-1-1v-9.5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span class="nav-label">首页</span>
-        </div>
-      </div>
       <div class="nav-section">
         <div class="nav-title">数据与分析</div>
         <div class="nav-item has-sub collapsed" id="navSources" onclick="toggleCollect()">
@@ -301,17 +295,6 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
     </div>
 
     <div class="stage">
-      <!-- 官网风格默认首页（纯宣传海报 + 实时动态光效 / 自动支持 hero-promo.mp4） -->
-      <section class="panel show" data-module="home">
-        <div class="home-poster">
-          <div class="home-poster-frame" id="homePosterFrame">
-            <img id="homePosterImg" src="/static/hero-promo.jpg?v=3" alt="数据工坊 · DataForge 宣传主视觉">
-            <div class="home-core-glow" id="homeCoreGlow"></div>
-            <canvas class="home-poster-fx" id="homePosterFx"></canvas>
-          </div>
-        </div>
-      </section>
-
       <section class="panel" data-module="sources">
         <div class="src-panel-wrap" id="srcPanelWrap"></div>
       </section>
@@ -336,7 +319,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
       </section>
 
       <!-- 1 文件+子表 -->
-      <section class="panel" data-step="1">
+      <section class="panel show" data-step="1">
         <div class="card">
           <h3>选择 Excel 文件</h3>
           <p class="desc">支持 .xlsx / .xls / .xlsm，文件仅在本机读取。</p>
@@ -604,7 +587,6 @@ function renderNav(){
   if(['sources','quickentry','audit'].includes(currentModule))$("navSources")&&$("navSources").classList.add("active");
   if(currentModule==='distribute')$("navDistribute")&&$("navDistribute").classList.add("active");
   if(currentModule==='analysis')$("navAnalysis")&&$("navAnalysis").classList.add("active");
-  if(currentModule==='home')$("navHome")&&$("navHome").classList.add("active");
   if(currentModule==='exceptions')$("navExceptions")&&$("navExceptions").classList.add("active");
   if(currentModule==='logs')$("navLogs")&&$("navLogs").classList.add("active");
 }
@@ -613,12 +595,9 @@ const DEMO_CONTACT="";   /* 填邮箱 / 企微 / 表单链接后，“预约演�
 function updateIntro(){
   const intro=$("intro"); if(!intro) return;
   const hasData=!!(S.data&&S.data.sheets&&S.data.sheets.length);
-  const isHome=currentModule==='home';
   const distIntro=currentModule==='distribute'&&S.step===1&&!hasData;
   intro.style.display=distIntro?"":"none";
-  const tb=$("topbar"); if(tb) tb.style.display=(distIntro||isHome)?"none":"flex";
-  const ft=document.querySelector(".footer"); if(ft) ft.style.display=isHome?"none":"flex";
-  const st=document.querySelector(".stage"); if(st) st.classList.toggle("home-full", isHome);
+  const tb=$("topbar"); if(tb) tb.style.display=distIntro?"none":"flex";
 }
 function toggleTpl(){
   const bar=$("tplbar"), arrow=$("tplArrow"); if(!bar) return;
@@ -1295,7 +1274,7 @@ $("tplSave").onclick=saveTpl;
 $("tplRename").onclick=renameTpl;
 $("tplDel").onclick=delTpl;
 loadTpls();
-renderNav();
+renderNav();goStep(1);
 </script>
 <!-- 预约演示弹窗 -->
 <div class="modal-mask" id="demoModal">
@@ -1305,76 +1284,6 @@ renderNav();
     <div class="modal-foot"><button class="btn btn-ghost" onclick="hideModal('demoModal')">关闭</button></div>
   </div>
 </div>
-
-<!-- 新增数据源弹窗 -->
-<div class="modal-mask" id="addModal">
-  <div class="modal">
-    <div class="modal-head"><h3>新增数据源</h3><span class="close" onclick="hideModal('addModal')">×</span></div>
-    <div class="modal-body">
-      <div class="channel-picker" id="addChannelPicker"></div>
-      <div id="addFormBody"></div>
-    </div>
-    <div class="modal-foot">
-      <button class="btn btn-ghost" onclick="hideModal('addModal')">取消</button>
-      <button class="btn btn-primary" id="addSubmitBtn" onclick="SRC_submitAdd()">开始采集</button>
-    </div>
-  </div>
-</div>
-
-<!-- 数据预览弹窗 -->
-<div class="modal-mask" id="previewModal">
-  <div class="modal wide">
-    <div class="modal-head">
-      <h3 id="previewTitle">数据预览</h3>
-      <select id="previewSheetSel" style="margin-left:12px"></select>
-      <span class="close" onclick="hideModal('previewModal')">×</span>
-    </div>
-    <div class="modal-body">
-      <div class="preview-meta" id="previewMeta"></div>
-      <div id="previewBody"></div>
-    </div>
-    <div class="modal-foot"><button class="btn btn-ghost" onclick="hideModal('previewModal')">关闭</button></div>
-  </div>
-</div>
-
-<!-- 分类管理弹窗 -->
-<div class="modal-mask" id="catModal">
-  <div class="modal">
-    <div class="modal-head"><h3>分类管理</h3><span class="close" onclick="hideModal('catModal')">×</span></div>
-    <div class="modal-body">
-      <div class="cat-list" id="catList"></div>
-
-<!-- 改分类弹窗 -->
-<div class="modal-mask" id="changeCatModal">
-  <div class="modal" style="max-width:420px">
-    <div class="modal-head"><h3>修改分类</h3><span class="close" onclick="hideModal('changeCatModal')">×</span></div>
-    <div class="modal-body">
-      <div style="margin-bottom:12px">
-        <div style="font-size:13px;font-weight:700;margin-bottom:6px">当前数据源</div>
-        <div id="changeCatSrcName" style="font-size:14px;color:var(--sub);padding:8px 12px;background:#f5f8f7;border-radius:8px"></div>
-      </div>
-      <div>
-        <div style="font-size:13px;font-weight:700;margin-bottom:6px">选择分类</div>
-        <select id="changeCatSelect" style="width:100%;padding:10px 12px;border:1px solid var(--line-strong);border-radius:9px;font-size:14px;font-family:inherit;background:#fff">
-          <option value="">未分类</option>
-        </select>
-      </div>
-    </div>
-    <div class="modal-foot">
-      <button class="btn btn-ghost" onclick="hideModal('changeCatModal')">取消</button>
-      <button class="btn btn-primary" onclick="SRC_confirmChangeCategory()">确认修改</button>
-    </div>
-  </div>
-</div>
-      <div class="cat-add-row">
-        <input type="text" id="newCatName" placeholder="输入新分类名称..." onkeydown="if(event.key==='Enter')SRC_addCat()">
-        <button class="btn btn-primary" onclick="SRC_addCat()">添加</button>
-      </div>
-    </div>
-    <div class="modal-foot"><button class="btn btn-ghost" onclick="hideModal('catModal')">关闭</button></div>
-  </div>
-</div>
-
 
 <!-- 数据源选择弹窗 -->
 <div class="modal-mask" id="sourcePickerModal">
@@ -1432,87 +1341,6 @@ renderNav();
   }
   refreshHealth();
   setInterval(refreshHealth, 60000);
-
-  /* 首页动态效果：若存在 /static/hero-promo.mp4 自动无缝循环播视频；否则在海报上叠加 60fps 光粒数据流 */
-  (function initHomeMotion(){
-    const frame = document.getElementById("homePosterFrame");
-    const canvas = document.getElementById("homePosterFx");
-    if(!frame || !canvas) return;
-    fetch("/static/hero-promo.mp4", { method: "HEAD" }).then(r => {
-      if(r.ok){
-        const v = document.createElement("video");
-        v.src = "/static/hero-promo.mp4";
-        v.poster = "/static/hero-promo.jpg?v=3";
-        v.autoplay = true; v.loop = true; v.muted = true; v.playsInline = true;
-        frame.innerHTML = "";
-        frame.appendChild(v);
-        return;
-      }
-      startCanvasFx(canvas);
-    }).catch(() => startCanvasFx(canvas));
-
-    function startCanvasFx(cv){
-      const ctx = cv.getContext("2d");
-      if(!ctx) return;
-      let w = 0, h = 0;
-      const resize = () => {
-        const rect = cv.getBoundingClientRect();
-        w = cv.width = Math.max(1, Math.round(rect.width));
-        h = cv.height = Math.max(1, Math.round(rect.height));
-      };
-      resize();
-      window.addEventListener("resize", resize);
-
-      const leftDots = Array.from({length: 34}, () => ({
-        t: Math.random(),
-        yOff: (Math.random() - 0.5) * 0.42,
-        speed: 0.0022 + Math.random() * 0.0028,
-        r: 1.1 + Math.random() * 1.9,
-        hue: Math.random() > 0.25 ? "56,189,248" : "52,211,153",
-      }));
-      const rightBeams = [
-        { y2: 0.34, phase: 0.0, hue: "56,189,248" },
-        { y2: 0.48, phase: 0.33, hue: "56,189,248" },
-        { y2: 0.58, phase: 0.62, hue: "52,211,153" },
-        { y2: 0.72, phase: 0.84, hue: "56,189,248" },
-      ];
-
-      function draw(){
-        if(w <= 1 || h <= 1) resize();
-        ctx.clearRect(0, 0, w, h);
-        // 左侧数据流粒子汇聚至中央棱镜核心
-        for(const p of leftDots){
-          p.t += p.speed;
-          if(p.t > 1) p.t = 0;
-          const x = w * (0.04 + p.t * 0.43);
-          const spread = (1 - p.t) * (1 - p.t);
-          const wave = Math.sin(p.t * 7 + p.yOff * 12) * 0.03 * spread;
-          const y = h * (0.52 + p.yOff * spread + wave);
-          const alpha = Math.sin(p.t * Math.PI) * 0.85;
-          ctx.beginPath();
-          ctx.arc(x, y, p.r, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(${p.hue},${alpha.toFixed(3)})`;
-          ctx.fill();
-        }
-        // 右侧数据脉冲沿光束传向结构化报表与护盾
-        for(const b of rightBeams){
-          b.phase = (b.phase + 0.006) % 1;
-          const x = w * (0.54 + b.phase * 0.24);
-          const y = h * (0.50 + (b.y2 - 0.50) * b.phase);
-          const alpha = Math.sin(b.phase * Math.PI) * 0.9;
-          const grad = ctx.createRadialGradient(x, y, 0, x, y, 10);
-          grad.addColorStop(0, `rgba(${b.hue},${alpha.toFixed(3)})`);
-          grad.addColorStop(1, `rgba(${b.hue},0)`);
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(x, y, 10, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        requestAnimationFrame(draw);
-      }
-      requestAnimationFrame(draw);
-    }
-  })();
 })();
 </script>
 </body>

@@ -39,8 +39,6 @@
   // 注意：initName 用字符串惰性解析 —— 本文件先于 clean.js / calc.js / logs.js 加载，
   // 直接写 typeof CL_init === "function" 会在加载期恒为 false，导致模块永不初始化。
   const MODULES = {
-    home:       { title: "首页", navId: "navHome",
-                  initFn: null, initName: null, showStepNav: false },
     sources:    { title: "数据采集 · 数据源状态", navId: "navSources",
                   initFn: () => loadWarehouseSources(), initName: null, showStepNav: false },
     quickentry: { title: "数据采集 · 快速录入", navId: "navSources",
@@ -345,7 +343,6 @@
     }
     document.querySelectorAll(".modal-mask").forEach(m=>m.addEventListener("click", closeModalOnMask));
     renderCollectSub();
-    goModule("home");
   }
 
   if(document.readyState === "loading"){
