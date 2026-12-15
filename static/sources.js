@@ -172,13 +172,14 @@
       wrap.innerHTML = `<div class="empty-state"><div class="big">📂</div>暂无数据源</div>`;
       return;
     }
-    const ICONS = {"dim_person":"👥","dim_roster":"👥","dim_goods_dict":"🏷️","dim_ticket":"🧾","ods_youzan_order":"🛒"};
+    const ICONS = {"dim_person":"👥","dim_roster":"👥","dim_goods_dict":"🏷️","dim_ticket":"🧾","ods_youzan_order":"🛒","ads_qw_contact":"💬"};
     // 每张卡的固定骨架：2 个关键统计（短数值），其余收进「更多统计」；长值一律折叠
     const KEY_STATS = {
       "dim_person": ["在职","离职"],
       "dim_goods_dict": ["一级分类数"],
       "dim_ticket": ["唯一手机号"],
       "ods_youzan_order": ["已完成","待发货"],
+      "ads_qw_contact": ["匹配成功","未找到"],
     };
     const isLong = v => { const s=String(v??""); return s.includes("~") || s.length>9; };
     const cards = rows.map(r=>{
@@ -203,6 +204,10 @@
       if(sync && sync.状态 === "待治理"){
         syncHtml = `<div class="wh-sync warn" title="文件已变更，但人员主档由治理流程维护，不会自动写库">
           <span class="wh-sync-l1"><span class="dot"></span>文件已变更，待重新治理</span>
+          <span class="wh-sync-l2">${esc(tm(sync.created_at))}</span></div>`;
+      } else if(sync && sync.状态 === "待处理"){
+        syncHtml = `<div class="wh-sync warn" title="文件已变更，后台将自动跑企微客户添加并入库">
+          <span class="wh-sync-l1"><span class="dot"></span>文件已变更，待自动处理</span>
           <span class="wh-sync-l2">${esc(tm(sync.created_at))}</span></div>`;
       } else if(sync){
         syncHtml = `<div class="wh-sync ${sync.状态==="成功"?"ok":"err"}">
@@ -289,9 +294,8 @@
   const ICONS_DB = {
     ads_analysis_result: "📊", dws_order_matched: "🔗", dwd_order_cleaned: "🧽",
     ods_youzan_order: "🛒", dim_person: "👥", dim_person_phone: "📱",
-    dim_ticket: "🧾", dim_goods_dict: "🏷️",
+    dim_ticket: "🧾", dim_goods_dict: "🏷️", ads_qw_contact: "💬",
   };
-
   window.pickSource = async function(table){
     const ds = PICKER_CACHE.find(s=>s.table===table);
     if(!ds) return;

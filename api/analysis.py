@@ -600,6 +600,26 @@ def sources_overview():
             yz_st = {r["订单状态"] or "空": int(r["c"]) for r in cur.fetchall()}
             youzan_count = _count("ods_youzan_order")
 
+            # 企业微信客户添加：每批源文件都是「全量快照」（后一份包含前一份的记录），
+            # 所以这里只展示**最新批次**的行与统计，不能把多批相加（会重复计数）。
+            cur.execute("SELECT 批次号, 状态, 原始行数, 匹配成功数, 未找到数, 文件名 "
+                        "FROM log_qw_batch ORDER BY id DESC LIMIT 1")
+            ql = cur.fetchone()
+            qw_batch = ql["批次号"] if ql else ""
+            if qw_batch:
+                cur.execute("SELECT COUNT(*) AS c FROM ads_qw_contact WHERE 批次号=%s", (qw_batch,))
+                qw_count = int(cur.fetchone()["c"])
+                cur.execute("SELECT MAX(添加时间) AS mx FROM ads_qw_contact WHERE 批次号=%s", (qw_batch,))
+                qw_row = cur.fetchone()
+                # 添加时间是源文件里的 "2026/12/15 08:04" —— 统一成和其它卡一样的 YYYY-MM-DD
+                qw_mx = (qw_row["mx"] or "").replace("/", "-")[:10] if (qw_row and qw_row["mx"]) else "—"
+            else:
+                qw_count, qw_mx = 0, "—"
+            qw_stats = [
+                {"k": "匹配成功", "v": (int(ql["匹配成功数"]) if ql else 0)},
+                {"k": "未找到", "v": (int(ql["未找到数"]) if ql else 0)},
+            ]
+
             def _fmt_t(v):
                 if v is None:
                     return "—"
@@ -635,6 +655,8 @@ def sources_overview():
                           {"k": "待发货", "v": yz_st.get("待发货", 0)},
                           {"k": "已发货", "v": yz_st.get("已发货", 0)}],
                  "同步": _sync("有赞订单"), "最新日期": youzan_mx},
+                {"表名": "ads_qw_contact", "名称": "企业微信客户添加", "行数": qw_count,
+                 "统计": qw_stats, "同步": _sync("企业微信"), "最新日期": qw_mx},
             ]
         return jsonify({"ok": True, "data": data})
     finally:

@@ -119,7 +119,7 @@
       const k = s.维度类型 || "未知";
       if(!latest[k]) latest[k] = s;
     });
-    const dims = ["花名册","商品字典","小票","有赞订单"];
+    const dims = ["花名册","商品字典","小票","有赞订单","企业微信"];
     const order = {};
     dims.forEach((d,i)=>order[d]=i);
     const items = Object.values(latest).sort((a,b)=>(order[a.维度类型]??99)-(order[b.维度类型]??99));
@@ -127,11 +127,13 @@
       items.map(s=>{
         const ok = s.状态 === "成功";
         const pending = s.状态 === "待治理";
-        const lbl = pending ? "文件已变更，待重新治理" : (s.状态 || "—");
-        const dotCls = pending ? "warn" : (ok ? "" : "err");
+        const pending2 = s.状态 === "待处理";
+        const lbl = pending ? "文件已变更，待重新治理" : (pending2 ? "文件已变更，待自动处理" : (s.状态 || "—"));
+        const dotCls = (pending || pending2) ? "warn" : (ok ? "" : "err");
         const tip = pending
           ? "花名册文件已变更，但人员主档由治理流程维护，不会自动写库；需要重新跑一次花名册治理"
-          : "这里是「本次同步的行数」，库里现有多少请到「数据采集」页看";
+          : (pending2 ? "企业微信客户添加记录已变更，后台将自动跑一批并入库"
+                      : "这里是「本次同步的行数」，库里现有多少请到「数据采集」页看");
         return `<div class="an-sync-item" title="${tip}">
           <span class="an-sync-dot ${dotCls}"></span>${esc(s.维度类型)}
           <b>${esc(String(s.行数||''))}</b> 行
