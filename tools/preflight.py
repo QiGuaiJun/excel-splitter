@@ -226,8 +226,9 @@ def check_constant_redefined(root, const_name):
 
 
 CRITICAL_CONSTS = ("HEALTH_CUSTOMER_UNIQUE", "HEALTH_SELF_UNIQUE",
-                   "HEALTH_MULTI_RECENT", "HEALTH_RESIGNED",
-                   "DIMENSION_SYNC_TICK_SECONDS")
+                   "HEALTH_MULTI_RECENT", "HEALTH_RESIGNED")
+# 说明：DIMENSION_SYNC_TICK_SECONDS 属于 data-converter-tool（server.py），
+# 在 excel-splitter 里 0 处赋值，检查它永远是空转，已从清单移除（2026-12-15 清单三.1）。
 
 
 # ---------------------------------------------------------------------------
@@ -311,8 +312,14 @@ def check_stale_test_baseline(root, actual=None):
 # ---------------------------------------------------------------------------
 # C6 单实例
 # ---------------------------------------------------------------------------
-def check_single_instance(listeners, ports=(18765, 18766)):
-    """listeners: {port: pid}。同一工作台在多个端口监听 = 多份实例在跑。"""
+def check_single_instance(listeners, ports=None):
+    """listeners: {port: pid}。同一工作台在多个端口监听 = 多份实例在跑。
+
+    ports 默认覆盖 app.py:_find_free_port(18765) 的全部扫描范围 18765..18794，
+    只查 18765/18766 会让第 3 份实例（如 18768）逃逸（2026-12-15 清单三.2）。
+    """
+    if ports is None:
+        ports = range(18765, 18795)
     hit_ports = [p for p in ports if p in listeners]
     if len(hit_ports) < 2:
         return []
@@ -321,8 +328,13 @@ def check_single_instance(listeners, ports=(18765, 18766)):
             % (len(hit_ports), hit_ports, pids)]
 
 
-def get_listeners(ports=(18765, 18766, 18767)):
-    """读取本机监听端口 → {port: pid}。失败返回 {}（不阻塞体检）。"""
+def get_listeners(ports=None):
+    """读取本机监听端口 → {port: pid}。失败返回 {}（不阻塞体检）。
+
+    ports 默认同 check_single_instance：18765..18794（app.py 的完整端口扫描范围）。
+    """
+    if ports is None:
+        ports = range(18765, 18795)
     out = {}
     try:
         import subprocess

@@ -228,6 +228,16 @@ def test_c6_ok_with_one_instance():
     assert preflight.check_single_instance({18765: 111}, ports=(18765, 18766)) == []
 
 
+def test_c6_default_covers_full_port_scan_range():
+    """默认检查必须覆盖 app.py:_find_free_port 的 18765..18794，第 3 份实例不能逃逸。"""
+    # 18768 在 18765+3 —— 旧实现只查 (18765,18766,18767) 会漏
+    hits = preflight.check_single_instance({18765: 111, 18768: 333})
+    assert len(hits) == 1
+    assert "18768" in hits[0]
+    # 18794 是扫描范围的最后一个端口
+    assert len(preflight.check_single_instance({18765: 1, 18794: 2})) == 1
+
+
 # ---------------------------------------------------------------------------
 # 汇总：run_all 要有结构化输出，且能按严重级别失败
 # ---------------------------------------------------------------------------
