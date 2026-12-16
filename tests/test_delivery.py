@@ -1,10 +1,10 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """交差文件构建器单测（无 MySQL/Flask 依赖）。"""
 import pytest
 
 from services.delivery import (
     NO_MARKET, DETAIL_COLS, SUMMARY_COLS,
-    trim_amount, group_market, build_detail, build_summary, build_deliverables,
+    format_delivery_amount, group_market, build_detail, build_summary, build_deliverables,
 )
 
 
@@ -20,14 +20,14 @@ def _row(**kw):
 
 class TestTrimAmount:
     def test_decimal(self):
-        assert trim_amount(9.90) == "9.9"
-        assert trim_amount("9.90") == "9.9"
+        assert format_delivery_amount(9.90) == "9.9"
+        assert format_delivery_amount("9.90") == "9.9"
     def test_integer(self):
-        assert trim_amount(60) == "60"
-        assert trim_amount("60.00") == "60"
+        assert format_delivery_amount(60) == "60"
+        assert format_delivery_amount("60.00") == "60"
     def test_empty(self):
-        assert trim_amount(None) == ""
-        assert trim_amount("") == ""
+        assert format_delivery_amount(None) == ""
+        assert format_delivery_amount("") == ""
 
 
 class TestGroupMarket:
@@ -99,3 +99,4 @@ class TestBuildDeliverables:
         assert keys == sorted(keys)
         assert keys[0] == ("张三", "自购", "A品")
         assert keys[-1] == ("李四", "自购", "A品")
+
