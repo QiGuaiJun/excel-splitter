@@ -201,8 +201,22 @@ def check_duplicate_function(root, func_name):
     return hits
 
 
+def check_duplicate_definition(root, func_name):
+    """不管函数体是否一致，全仓只允许存在 1 处 `def func_name` 定义（防同名不同义漂移）。"""
+    locs = []
+    for path in iter_sources(root):
+        if not path.lower().endswith(".py"):
+            continue
+        text = _read(path)
+        for lineno, _body in _function_bodies(text, func_name):
+            locs.append("%s:%d 重复定义（%s）" % (_rel(root, path), lineno, func_name))
+    return locs if len(locs) > 1 else []
+
+
 # 关键函数：一旦有第二份实现，几乎必然漂移
 CRITICAL_FUNCS = ("_source_path", "_latest_hr_table", "pick_latest", "trim_amount")
+# 全仓严格唯一定义的函数（裁决 5：trim_amount 全仓只能有一份定义）
+SINGLE_DEF_FUNCS = ("trim_amount",)
 
 
 # ---------------------------------------------------------------------------
@@ -379,6 +393,10 @@ def run_all(root, instances=None, actual_tests=None):
     dup = []
     for fn in CRITICAL_FUNCS:
         dup.extend(check_duplicate_function(root, fn))
+    for fn in SINGLE_DEF_FUNCS:
+        for hit in check_duplicate_definition(root, fn):
+            if hit not in dup:
+                dup.append(hit)
     add("C2", "P1", "关键函数只有一份实现", dup)
 
     const = []

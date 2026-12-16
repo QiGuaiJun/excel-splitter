@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """分析引擎核心纯函数与健康值打分规则（从 api/analysis.py 抽离）。"""
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 
 # 产出列顺序：前 10 列固定不变，末尾追加「健康值/健康值原因」。
@@ -45,16 +46,25 @@ def mask_phone(p):
 
 
 def trim_amount(v):
-    """金额去尾零：9.90 -> 9.9，9.00 -> 9。"""
+    """全仓统一金额格式：四舍五入保留 1 位小数，整数不带小数点，空值/非法返回 "0"。
+
+    示例：9.90 -> "9.9"，9.00 -> "9"，9.95 -> "10"，None/"" -> "0"。
+    """
     if v is None:
         return "0"
-    try:
-        f = float(v)
-    except (TypeError, ValueError):
+    s = str(v).strip()
+    if not s:
         return "0"
-    if f == int(f):
-        return str(int(f))
-    return f"{f:.1f}"
+    try:
+        d = Decimal(s)
+        if not d.is_finite():
+            return "0"
+    except (InvalidOperation, TypeError, ValueError):
+        return "0"
+    q = d.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    if q == q.to_integral_value():
+        return str(int(q))
+    return format(q, "f")
 
 
 def clean_phone(v):

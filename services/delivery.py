@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections import OrderedDict, defaultdict
 
+from .analysis_engine import trim_amount
 from .masking import mask_phone
 
 NO_MARKET = "其他-无法归属"   # 不能含斜杠，否则做文件名时会当成子目录
@@ -25,25 +26,6 @@ DETAIL_COLS = [
     "买家姓名", "买家手机号", "订单抵用积分数", "商品实际成交金额", "购买属性",
 ]
 SUMMARY_COLS = ["健康顾问", "订单数", "抵用积分数合计", "成交金额合计"]
-
-
-def format_delivery_amount(v):
-    """金额去尾零：9.90→9.9，整数→不隐藏（如 60→60）。
-
-    与 services/analysis_engine.py::trim_amount 是**两种语义**，刻意分开命名：
-    本函数空值返回 ""（导出文件里留空）、最多 6 位小数去尾零；
-    analysis_engine.trim_amount 空值返回 "0"、固定 1 位。2026-12-15 改名消除同名不同义。
-    """
-    if v is None or str(v).strip() == "":
-        return ""
-    s = str(v).strip()
-    try:
-        f = float(s)
-    except ValueError:
-        return s
-    if f == int(f):
-        return str(int(f))
-    return ("%.6f" % f).rstrip("0").rstrip(".")
 
 
 def group_market(row: dict) -> str:
@@ -76,7 +58,7 @@ def build_detail(row: dict) -> dict:
         "买家手机号": mask_phone(row.get("买家手机号")),
         "订单抵用积分数": str(row.get("订单抵用积分数")
                           if row.get("订单抵用积分数") is not None else ""),
-        "商品实际成交金额": format_delivery_amount(row.get("订单成交金额")),
+        "商品实际成交金额": trim_amount(row.get("订单成交金额")),
         "购买属性": attr,
     }
 
@@ -110,7 +92,7 @@ def build_summary(details: list) -> list:
             "健康顾问": adv,
             "订单数": str(a["订单数"]),
             "抵用积分数合计": num(a["积分数"]),
-            "成交金额合计": num(a["金额"]),
+            "成交金额合计": trim_amount(a["金额"]),
         })
     tot_n = sum(a["订单数"] for a in acc.values())
     tot_p = sum(a["积分数"] for a in acc.values())
@@ -119,7 +101,7 @@ def build_summary(details: list) -> list:
         "健康顾问": "合计",
         "订单数": str(tot_n),
         "抵用积分数合计": num(tot_p),
-        "成交金额合计": num(tot_m),
+        "成交金额合计": trim_amount(tot_m),
     })
     return rows
 
