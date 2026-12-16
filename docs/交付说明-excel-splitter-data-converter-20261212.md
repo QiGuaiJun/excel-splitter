@@ -310,7 +310,9 @@ def _recover_missing_values(path, engine, lines, boxes, recs):  # 只补「标�
 | 141 | `森山-小森（工作时间8:00-17:00 周日休息）` | 18657909575 | 传统电商部 |
 | 4901 | `森山健康小镇19816982783` | 19816982783 | 小镇文旅 |
 
-两条都有手机号和部门，看起来是**门店/实体被录成了人**。属业务口径问题，不是 OCR 错误 —— 需要你判断怎么处理。
+两条都有手机号和部门，看起来是**门店/实体被录成了人**。属业务口径问题，不是 OCR 错误。
+
+> **2026-12-16 用户确认：两条均为自然人（真人）；影响不大，暂不改动。** 实测复核：两条手机号在 `dim_ticket` 引用 0、在 `ods_youzan_order` 引用 0、在 `ads_analysis_result.健康顾问` 引用 0、在 `ads_onekey_relation_result` 引用 0；仅 `log_roster_change` 有 6 条自动对比的「是否信息完整」留痕。结论：保留原样，不做改名/打标/剔除。
 
 ---
 
@@ -425,7 +427,7 @@ D:\ProjectDevelopment\data-converter-tool    (0 落后 / 13 领先)
 | **P2** | excel-splitter | 把 `DIMENSION_SYNC_TICK_SECONDS` 从 `CRITICAL_CONSTS` 移除（`tools/preflight.py:228-230`） | 1 行，消除空转检查 | 否 |
 | **P2** | data-converter | 清理文档里过期的 `N passed`（4 个文件，见 2.5） | 纯文档 | 否 |
 | — | excel-splitter | `trim_amount` 两份语义：改名为两个不同函数，还是合并？ | **合并会改变导出金额精度** | **需要** |
-| — | excel-splitter | 花名册行 141 / 4901 两条长姓名是否真人？怎么处理？ | **涉及业务口径与改数据** | **需要** |
+| — | excel-splitter | 花名册行 141 / 4901 两条长姓名是否真人？怎么处理？ | 2026-12-16 用户答：**自然人，影响不大暂不改动** | 已定 |
 | — | excel-splitter | OCR 格式矩阵还需哪几类真实截图？ | 缺样本 | **需要** |
 
 ---
