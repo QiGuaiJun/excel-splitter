@@ -23,6 +23,7 @@ from flask import Flask, jsonify, render_template
 
 from api.analysis import bp as analysis_bp
 from api.delivery import bp as delivery_bp
+from api.desensitize import bp as desensitize_bp
 from api.distribute import bp as distribute_bp  # noqa: F401
 from api.onekey_relation import bp as onekey_relation_bp
 from api.qwkh import bp as qwkh_bp
@@ -37,6 +38,7 @@ app = Flask(__name__)
 app.register_blueprint(distribute_bp, url_prefix="/api")
 app.register_blueprint(analysis_bp, url_prefix="/api")
 app.register_blueprint(delivery_bp, url_prefix="/api")
+app.register_blueprint(desensitize_bp, url_prefix="/api")
 app.register_blueprint(qwkh_bp, url_prefix="/api")
 app.register_blueprint(onekey_relation_bp, url_prefix="/api")
 app.register_blueprint(warehouse_bp, url_prefix="/api")

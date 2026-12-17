@@ -53,6 +53,8 @@
                   initFn: null, initName: "AN_init",     showStepNav: false },
     exceptions: { title: "异常工作台", navId: "navExceptions",
                   initFn: null, initName: "EX_init",     showStepNav: false },
+    desensitize:{ title: "全表脱敏", navId: "navDesensitize",
+                  initFn: null, initName: "DES_init",    showStepNav: false },
   };
   // 数据采集子菜单（数据源状态 / 快速录入 / 变更记录）
   const COLLECT_SUB = [

@@ -221,6 +221,7 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
 <link rel="stylesheet" href="/static/exceptions.css?v=apple2">
 <link rel="stylesheet" href="/static/quickentry.css?v=apple1">
 <link rel="stylesheet" href="/static/roster_audit.css?v=apple1">
+<link rel="stylesheet" href="/static/desensitize.css?v=apple1">
 </head>
 <body>
 <div class="app">
@@ -245,6 +246,9 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
         </div>
         <div class="nav-item" id="navExceptions" onclick="goModule('exceptions')">
           <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 4l9 16H3L12 4z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="miter"/><path d="M12 10v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="square"/><circle cx="12" cy="17" r=".9" fill="currentColor"/></svg></span><span class="nav-label">异常工作台</span>
+        </div>
+        <div class="nav-item" id="navDesensitize" onclick="goModule('desensitize')">
+          <span class="nav-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="miter"/><path d="M9 12l2 2 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter"/></svg></span><span class="nav-label">全表脱敏</span>
         </div>
       </div>
       <div class="nav-section">
@@ -483,6 +487,31 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
         <div id="anProgress"></div>
         <div class="an-task-list" id="anTaskList"></div>
         <div class="an-result" id="anResult"></div>
+      </section>
+      <!-- 全表脱敏（独立功能，不走 6 步分发流程） -->
+      <section class="panel" data-module="desensitize">
+        <div class="page-head">
+          <button class="btn btn-primary" id="desPickBtn" type="button" onclick="DES_pickFile()" style="margin-left:auto">选择 Excel 文件</button>
+        </div>
+        <div class="des-drop" id="desDrop">
+          <input type="file" id="desFile" accept=".xlsx,.xlsm,.xls" style="display:none">
+          <div class="des-drop-ic">🛡️</div>
+          <div class="des-drop-main" id="desDropMain">点击选择文件，或直接拖到这里</div>
+          <div class="des-drop-sub">支持 .xlsx / .xlsm；.xls 老格式请在 Excel 中另存为 .xlsx</div>
+        </div>
+        <div id="desScanWrap" style="display:none">
+          <div class="des-filebar" id="desFileBar"></div>
+          <div class="des-stats" id="desStats"></div>
+          <div class="des-runner">
+            <div class="des-dir">
+              <span class="des-dir-label">输出文件夹</span>
+              <input id="desOutdir" type="text" placeholder="点右侧按钮选择，或直接粘贴路径">
+              <button class="btn btn-ghost" type="button" onclick="DES_chooseDir()">选择</button>
+            </div>
+            <button class="btn btn-primary des-run-btn" id="desRunBtn" type="button" onclick="DES_run()">开始脱敏</button>
+          </div>
+        </div>
+        <div class="des-result" id="desResult"></div>
       </section>
       <!-- 异常工作台：全库 ≤70 分订单，一处处理完再交差 -->
       <section class="panel" data-module="exceptions">
@@ -1305,6 +1334,7 @@ renderNav();goStep(1);
 </div>
 <script src="/static/sources.js"></script>
 <script src="/static/logs.js"></script>
+<script src="/static/desensitize.js"></script>
 <script src="/static/analysis.js?v=20261211c"></script>
 <script src="/static/exceptions.js?v=20261211b"></script>
 <script src="/static/quickentry.js"></script>
