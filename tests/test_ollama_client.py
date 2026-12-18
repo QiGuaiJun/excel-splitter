@@ -17,3 +17,16 @@ def test_parse_model_json_extracts_array():
 
 def test_parse_model_json_empty_on_garbage():
     assert parse_model_json("无法识别") == []
+
+
+def test_parse_model_json_single_object():
+    """Qwen3-VL 在 format:json 下常返回单个对象 {...} 而非数组。"""
+    raw = '{"姓名":"嵇彦","手机号":"+86-13335915901","部门":"综合管培生部"}'
+    assert parse_model_json(raw) == [
+        {"姓名": "嵇彦", "手机号": "+86-13335915901", "部门": "综合管培生部"}
+    ]
+
+
+def test_parse_model_json_markdown_fence():
+    raw = '```json\n[{"姓名":"张三","手机号":"13800138000"}]\n```'
+    assert parse_model_json(raw) == [{"姓名": "张三", "手机号": "13800138000"}]
