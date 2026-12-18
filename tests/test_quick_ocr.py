@@ -169,6 +169,21 @@ def test_form_labels_never_become_name():
         assert label in guarded, "%s 未被任何标签集保护" % label
 
 
+def test_invalid_phone_value_not_accepted():
+    """手机号栏读到非手机号内容（如 OCR 误读成「自」）→ 字段保持空，交补读/人工。
+
+    真实故障：12-16 嵇彦离职截图，手机号码栏 OCR 读成「自」，伴生出来的
+    「识别手机号=自」写进审计，然后因 missing 手机号一直失败。
+    """
+    lines = ["离职促销名称", "嵇彦", "手机号码", "自", "促销员类型", "专职"]
+    pairs = lines_to_pairs(lines)
+    assert pairs.get("手机号", "") == ""
+    r = ocr_lines_to_records(lines)[0]
+    assert r["姓名"] == "嵇彦"
+    assert r["手机号"] == ""
+    assert "手机号" in r["missing"]
+
+
 # ---- 值单元格定点补读（2026-12-12 用户上传的「刘伟」入职截图）----
 # 现象：整图 OCR 读出了 44 行，标签「促销员姓名」读到了，但值「刘伟」整行漏检
 # （检测头对单独一个短名字的文本框不敏感，放大 2x/3x 仍漏），

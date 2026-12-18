@@ -6,7 +6,7 @@
 """
 import re
 
-from services.quick_extract import FIELDS, normalize_record
+from services.quick_extract import FIELDS, PHONE_RE, normalize_record
 
 # OA 表单标签 → 字段（标签独立一行、值在下一行）
 # 注意：故意不含「发起人」「交接人」——办手续的人不是要录入的本人。
@@ -91,6 +91,13 @@ def lines_to_pairs(lines):
         # 值不能是纯数字长串（身份证号等）——尤其姓名字段，避免标签错位时串到身份证号
         if field == "姓名" and re.fullmatch(r"\d{8,}", val):
             continue
+        # 手机号栏读到非手机号内容（如 OCR 把值或相邻文字误读成「自」/编号）时，
+        # 不能当值写入：字段保持空，交给 _recover_missing_values 从右侧单元格补读。
+        if field == "手机号":
+            check = re.sub(r"^\+?86[\s\-]*", "", val)
+            check = check.replace(" ", "").replace("-", "")
+            if not PHONE_RE.match(check):
+                continue
         # 一个截图只一个人：姓名字段取第一个有效值（避免"交接促销名称"覆盖）
         if field in ("姓名", "手机号") and field in pairs:
             continue
