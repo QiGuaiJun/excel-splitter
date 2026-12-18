@@ -84,14 +84,14 @@ def end_batch(bid, status=ST_OK, total=0, ok=0, fail=0, summary=None):
 _INSERT_CHANGE_SQL = """
     INSERT INTO log_roster_change
       (批次ID,人员ID,员工姓名,识别手机号,字段名,原值,新值,
-       变更类型,结果,失败原因,操作人,触发来源,来源凭证,时间)
-    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+       变更类型,结果,失败原因,操作人,触发来源,来源凭证,图像引擎,时间)
+    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
 """
 
 
 def add_change(bid, name="", phone="", field="", old="", new="",
                change_type=CT_MOD, result=R_OK, fail_reason="",
-               operator="系统", source="", voucher="", person_id=None):
+               operator="系统", source="", voucher="", person_id=None, engine=""):
     """记一条字段级变更。bid 可为 None（归入一条"未分批"批次）。"""
     try:
         conn = get_mw_connection()
@@ -101,7 +101,7 @@ def add_change(bid, name="", phone="", field="", old="", new="",
                 (bid, person_id, _s(name, 64), _s(phone, 32), _s(field, 32),
                  _s(old), _s(new), _s(change_type, 16), _s(result, 16),
                  _s(fail_reason, 512), _s(operator, 64), _s(source, 32),
-                 _s(voucher, 512), _now()),
+                 _s(voucher, 512), _s(engine, 32), _now()),
             )
         conn.commit()
         conn.close()
@@ -121,7 +121,8 @@ def add_changes_batch(rows):
             _s(r.get("old", "")), _s(r.get("new", "")),
             _s(r.get("change_type", CT_MOD), 16), _s(r.get("result", R_OK), 16),
             _s(r.get("fail_reason", ""), 512), _s(r.get("operator", "系统"), 64),
-            _s(r.get("source", ""), 32), _s(r.get("voucher", ""), 512), ts,
+            _s(r.get("source", ""), 32), _s(r.get("voucher", ""), 512),
+            _s(r.get("engine", ""), 32), ts,
         )
         for r in rows
     ]

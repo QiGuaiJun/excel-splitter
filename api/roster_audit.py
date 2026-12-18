@@ -13,7 +13,7 @@ from db.memberworkbench import get_mw_connection
 bp = Blueprint("roster_audit", __name__)
 
 _CHANGE_COLS = """变更ID,批次ID,人员ID,员工姓名,识别手机号,字段名,原值,新值,
-                  变更类型,结果,失败原因,操作人,触发来源,来源凭证,时间"""
+                   变更类型,结果,失败原因,操作人,触发来源,来源凭证,图像引擎,时间"""
 
 # 用户 2026-12-08：系统自动对比产生的记录不在卡片/导出中展示（不是人工操作，展示无意义）
 EXCLUDE_OPERATOR = "系统自动对比"
@@ -98,6 +98,7 @@ def _group_cards(rows):
                 "所在部门": "", "岗位角色": "", "在职状态": "",
                 "触发来源": r["触发来源"] or "", "操作人": r["操作人"] or "",
                 "来源凭证": r["来源凭证"] or "", "时间": _fmt_time(r["时间"]),
+                "图像引擎": r.get("图像引擎") or "",
                 "结果": r["结果"] or "", "失败原因": "", "fields": [],
                 "_rich": 0,  # 内部用：合并时优先保留信息更全的记录
             }
@@ -111,6 +112,8 @@ def _group_cards(rows):
                 g["操作人"] = r["操作人"] or ""
                 g["来源凭证"] = r["来源凭证"] or ""
                 g["时间"] = _fmt_time(r["时间"])
+                if r.get("图像引擎"):
+                    g["图像引擎"] = r["图像引擎"]
         if r["结果"] == "失败" and not g["失败原因"]:
             g["失败原因"] = r["失败原因"] or "失败"
         if r["员工姓名"] and not g["员工姓名"]:
@@ -218,8 +221,8 @@ def changes():
         where.append("时间<=%s"); args.append(request.args["date_to"].strip() + " 23:59:59")
     wsql = (" WHERE " + " AND ".join(where)) if where else ""
     rows = _q("""SELECT 变更ID,批次ID,人员ID,员工姓名,识别手机号,字段名,原值,新值,
-                        变更类型,结果,失败原因,操作人,触发来源,来源凭证,时间
-                 FROM log_roster_change %s ORDER BY 时间 DESC,变更ID DESC LIMIT 2000""" % wsql, args)
+                         变更类型,结果,失败原因,操作人,触发来源,来源凭证,图像引擎,时间
+                  FROM log_roster_change %s ORDER BY 时间 DESC,变更ID DESC LIMIT 2000""" % wsql, args)
     return jsonify({"ok": True, "data": rows})
 
 
@@ -231,8 +234,8 @@ def person_trace():
         return jsonify({"ok": True, "data": []})
     like = "%" + kw + "%"
     rows = _q("""SELECT 变更ID,批次ID,员工姓名,识别手机号,字段名,原值,新值,
-                        变更类型,结果,失败原因,操作人,触发来源,来源凭证,时间
-                 FROM log_roster_change
+                         变更类型,结果,失败原因,操作人,触发来源,来源凭证,图像引擎,时间
+                  FROM log_roster_change
                  WHERE (操作人 IS NULL OR 操作人<>%s) AND (员工姓名 LIKE %s OR 识别手机号 LIKE %s)
                  ORDER BY 时间 DESC,变更ID DESC LIMIT 500""", (EXCLUDE_OPERATOR, like, like))
     return jsonify({"ok": True, "data": rows})
@@ -257,10 +260,16 @@ def summary():
                            WHERE (操作人 IS NULL OR 操作人<>%s)
                            GROUP BY 触发来源 ORDER BY n DESC""", (EXCLUDE_OPERATOR,))
             bysrc = cur.fetchall()
+            # 图像引擎分布：让变更记录模块一眼看到各引擎用了多少次
+            cur.execute("""SELECT 图像引擎, COUNT(*) n FROM log_roster_change
+                           WHERE (操作人 IS NULL OR 操作人<>%s)
+                           GROUP BY 图像引擎 ORDER BY n DESC""", (EXCLUDE_OPERATOR,))
+            byengine = cur.fetchall()
     finally:
         c.close()
     return jsonify({"ok": True, "data": {
         "batches": nb, "changes": nc, "failed": nf, "by_source": bysrc,
+        "by_engine": byengine,
     }})
 
 
@@ -298,7 +307,7 @@ def export():
     bh = ["批次ID", "触发来源", "开始时间", "结束时间", "状态",
           "处理总数", "成功数", "失败数", "摘要", "来源凭证"]
     ch = ["变更ID", "批次ID", "人员ID", "员工姓名", "识别手机号", "字段名", "原值", "新值",
-          "变更类型", "结果", "失败原因", "操作人", "触发来源", "来源凭证", "时间"]
+          "变更类型", "结果", "失败原因", "操作人", "触发来源", "来源凭证", "图像引擎", "时间"]
     write_sheet(wb.active, bh, batches_rows)
     wb.active.title = "批次"
     ws2 = wb.create_sheet("明细")

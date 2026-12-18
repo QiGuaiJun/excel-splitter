@@ -26,6 +26,9 @@
 .au-identity .au-id-status.off{background:var(--gold-soft);color:var(--gold);font-weight:600}
 .au-card-meta{font-size:12px;color:var(--faint);margin:8px 0 12px}
 .au-dot{margin:0 6px;color:var(--line-strong)}
+/* 图像引擎徽标：RapidOCR=常规，Qwen3-VL=视觉兜底（高亮提醒耗时） */
+.au-engine{display:inline-block;padding:1px 7px;border-radius:var(--ap-radius-pill);font-size:11px;font-weight:600;background:var(--primary-soft);color:var(--primary-d)}
+.au-engine.vision{background:var(--gold-soft);color:var(--gold)}
 .au-card-fields{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--line-soft)}
 .au-field{display:flex;align-items:baseline;gap:14px;font-size:13px}
 .au-fname{min-width:88px;color:var(--sub);flex-shrink:0}

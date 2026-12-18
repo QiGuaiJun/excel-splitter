@@ -53,12 +53,36 @@ def init_memberworkbench(cfg: dict | None = None) -> dict:
             for stmt in _split_sql_statements(sql_text):
                 cur.execute(stmt)
                 executed += 1
+            # 幂等补列：已存在的老表不会因 CREATE TABLE IF NOT EXISTS 自动加列。
+            # 新增的列在这里补，保证老库升级不丢数据（用户 2026-12-18 图像引擎留痕）。
+            _ensure_columns(cur)
             cur.execute("SHOW TABLES")
             tables = [r[0] for r in cur.fetchall()]
     finally:
         conn.close()
 
     return {"database": db_name, "statements": executed, "tables": tables}
+
+
+# 表 → {列: 定义}。init 时对已存在的表补缺失列（幂等，可重复执行）。
+_MIGRATIONS = {
+    "log_roster_change": {
+        "图像引擎": "VARCHAR(32) NULL COMMENT '识别图片用的引擎：RapidOCR / Qwen3-VL'",
+    },
+}
+
+
+def _ensure_columns(cur):
+    """对已存在的表补缺失列；不存在的表跳过（建表语句已含该列）。"""
+    for table, cols in _MIGRATIONS.items():
+        cur.execute("SHOW TABLES LIKE %s", (table,))
+        if not cur.fetchone():
+            continue
+        cur.execute("SHOW COLUMNS FROM `%s`" % table)
+        have = {r[0] for r in cur.fetchall()}  # 本连接用元组游标
+        for col, definition in cols.items():
+            if col not in have:
+                cur.execute("ALTER TABLE `%s` ADD COLUMN `%s` %s" % (table, col, definition))
 
 
 if __name__ == "__main__":

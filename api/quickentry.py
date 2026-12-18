@@ -8,7 +8,7 @@ from flask import Blueprint, jsonify, request
 
 from api.paths_config import BASE_DIR, get_govern_script
 from db.memberworkbench import get_mw_connection
-from services import ollama_client, quick_extract, quick_match, quick_ocr, quick_write
+from services import image_recognizer, ollama_client, quick_extract, quick_match, quick_ocr, quick_write
 from services import srcpaths
 
 bp = Blueprint("quickentry", __name__)
@@ -97,7 +97,10 @@ def status():
         "ollama": ok, "error": err, "models": models,
         "model_ready": model_ready,
         "ocr_ready": ocr_ready,
-        "image_mode": "vision" if model_ready else ("ocr" if ocr_ready else "none"),
+        # 新策略：rapidocr 固定为主方案；Qwen3-VL 只在缺字段时兜底
+        "primary_engine": image_recognizer.ENGINE_OCR if ocr_ready else "none",
+        "fallback_engine": image_recognizer.ENGINE_VISION if model_ready else "none",
+        "image_mode": "ocr" if ocr_ready else ("vision" if model_ready else "none"),
     }})
 
 
@@ -109,25 +112,22 @@ def recognize():
     idx = quick_match.build_roster_index(_roster_rows())
     ext = os.path.splitext(f.filename)[1].lower()
     path = None
+    engine = ""
     try:
         fd, path = tempfile.mkstemp(suffix=ext); os.close(fd)
         f.save(path)
         if ext in (".xlsx", ".xls", ".csv"):
             recs = quick_extract.extract_from_table(path)
+            engine = "表格"
         else:
-            # 图片：优先视觉模型；模型不可用则回退本地 OCR（rapidocr + 正则）
-            models = ollama_client.list_models()
-            if any(ollama_client.VISION_MODEL in m for m in models):
-                raw = ollama_client.recognize_image(path)
-                recs = [quick_extract.normalize_record(x) for x in raw]
-            else:
-                recs = quick_ocr.recognize_image(path)
+            # 图片：rapidocr 本机主方案；缺必填字段时才用 Qwen3-VL 兜底
+            recs, engine = image_recognizer.recognize(path)
     except Exception as e:
         return jsonify({"ok": False, "msg": str(e)[:300]}), 500
     finally:
         if path and os.path.exists(path):
             os.remove(path)
-    return jsonify({"ok": True, "data": build_preview(recs, idx)})
+    return jsonify({"ok": True, "engine": engine, "data": build_preview(recs, idx)})
 
 
 @bp.route("/quickentry/confirm", methods=["POST"])

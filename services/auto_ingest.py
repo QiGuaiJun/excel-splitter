@@ -226,15 +226,16 @@ def _unique_dest(done, base):
 
 
 def _recognize(path):
-    """识别一张截图，返回 (rec, error)。两种格式自动判断。"""
-    from services import quick_ocr, quick_extract
-    recs = quick_ocr.recognize_image(path)
+    """识别一张截图，返回 (rec, error, engine)。
+
+    rapidocr 主方案；缺必填字段时 Qwen3-VL 兜底。engine 供变更记录留痕。
+    """
+    from services import image_recognizer
+    recs, engine = image_recognizer.recognize(path)
     if not recs:
-        return None, "未识别到任何记录"
-    # 一条截图只应有一个人；取第一条完整的
-    rec = recs[0]
-    out = quick_extract.normalize_record(rec)
-    return out, None
+        return None, "未识别到任何记录", engine
+    # 一条截图只应有一个人；取第一条（image_recognizer 已做 normalize）
+    return recs[0], None, engine
 
 
 def _audit_quick_records(records, voucher_note=""):
@@ -248,6 +249,7 @@ def _audit_quick_records(records, voucher_note=""):
         ok = fail = 0
         for rec in records:
             result = rec.get("result", ra.R_OK)
+            engine = rec.get("engine", "")
             if result == ra.R_OK:
                 ok += 1
             else:
@@ -263,20 +265,23 @@ def _audit_quick_records(records, voucher_note=""):
                     ra.add_change(bid, rec.get("name", ""), rec.get("phone", ""),
                                   "整人", "", "无变化（跳过）", ra.CT_MOD, result,
                                   rec.get("fail_reason", ""),
-                                  source=ra.SRC_QUICK, voucher=rec.get("voucher", ""))
+                                  source=ra.SRC_QUICK, voucher=rec.get("voucher", ""),
+                                  engine=engine)
                     continue
                 for field, nv in newd.items():
                     ra.add_change(bid, rec.get("name", ""), rec.get("phone", ""),
                                   field, oldd.get(field, ""), nv, ra.CT_MOD, result,
                                   rec.get("fail_reason", ""),
-                                  source=ra.SRC_QUICK, voucher=rec.get("voucher", ""))
+                                  source=ra.SRC_QUICK, voucher=rec.get("voucher", ""),
+                                  engine=engine)
                 continue
             else:
                 ctype, old, new = ra.CT_MOD, rec.get("old", ""), rec.get("new", "")
             ra.add_change(bid, rec.get("name", ""), rec.get("phone", ""),
                           rec.get("field", "整人"), old, new, ctype, result,
                           rec.get("fail_reason", ""),
-                          source=ra.SRC_QUICK, voucher=rec.get("voucher", ""))
+                          source=ra.SRC_QUICK, voucher=rec.get("voucher", ""),
+                          engine=engine)
         status = ra.ST_OK if fail == 0 else (ra.ST_PART if ok else ra.ST_FAIL)
         ra.end_batch(bid, status=status, total=ok + fail, ok=ok, fail=fail)
         return bid
@@ -348,14 +353,14 @@ def tick():
         if prev.get("status") == "failed" and prev.get("fp") == fp:
             result["skipped"] += 1   # 失败且未改动 → 不重试刷日志
             continue
-        rec, err = _recognize(os.path.join(pending, fn))
+        rec, err, engine = _recognize(os.path.join(pending, fn))
         if err:
             _log(pending, "识别失败 %s: %s" % (fn, err))
             state[fn] = {"status": "failed", "fp": fp, "error": err,
                          "time": datetime.datetime.now().isoformat()}
             audit_records.append({"name": "", "phone": "", "action": "",
                                   "result": "失败", "fail_reason": "识别失败: " + err,
-                                  "voucher": fn})
+                                  "voucher": fn, "engine": engine})
             result["failed"] += 1
             continue
         if roster_idx is None:
@@ -368,10 +373,13 @@ def tick():
             audit_records.append({"name": (rec.get("姓名") or "").strip(),
                                   "phone": (rec.get("手机号") or "").strip(),
                                   "action": "", "result": "失败",
-                                  "fail_reason": "去重失败: " + err, "voucher": fn})
+                                  "fail_reason": "去重失败: " + err, "voucher": fn,
+                                  "engine": engine})
             result["failed"] += 1
             continue
         plans.append((fn, fp, rec, change))
+        # engine 随计划走，写库阶段的审计记录也带上
+        rec["_engine"] = engine
         state[fn] = {"status": "planning", "fp": fp, "label": change["label"],
                      "rec": {k: rec.get(k, "") for k in ("姓名", "部门", "市场")},
                      "time": datetime.datetime.now().isoformat()}
@@ -398,7 +406,7 @@ def tick():
                                       "phone": (rec.get("手机号") or "").strip(),
                                       "action": change.get("action", ""),
                                       "result": "失败", "fail_reason": "写库失败: " + err,
-                                      "voucher": fn})
+                                      "voucher": fn, "engine": rec.get("_engine", "")})
                 result["failed"] += 1
             _audit_quick_records(audit_records, voucher_note=r["backup_path"])
             save_state(pending, state)
@@ -414,6 +422,7 @@ def tick():
                 "new": change.get("new", {}), "old": change.get("old", {}),
                 "result": "成功" if change.get("identical") else "成功",
                 "voucher": fn,
+                "engine": rec.get("_engine", ""),
             })
 
     # 标记 written 相位（下次 tick 若治理失败从这里续，不重复写库）
@@ -432,7 +441,7 @@ def tick():
                                   "phone": (rec.get("手机号") or "").strip(),
                                   "action": change.get("action", ""),
                                   "result": "失败", "fail_reason": "治理失败: " + msg,
-                                  "voucher": fn})
+                                  "voucher": fn, "engine": rec.get("_engine", "")})
         result["failed"] += len(plans)
         _audit_quick_records(audit_records, voucher_note="治理失败")
         save_state(pending, state)

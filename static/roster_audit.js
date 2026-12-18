@@ -23,10 +23,12 @@
   function renderSummary(d){
     const el = $("auditSummary"); if(!el) return;
     const bysrc = (d.by_source||[]).map(s=>`${esc(s.触发来源)} ${s.n}`).join(" · ");
+    const byeng = (d.by_engine||[]).filter(e=>e.图像引擎).map(e=>`${esc(e.图像引擎)} ${e.n}`).join(" · ");
     el.innerHTML = `
       <div class="au-stat"><b>${d.batches||0}</b><span>操作批次</span></div>
       <div class="au-stat"><b>${d.changes||0}</b><span>字段改动</span></div>
       <div class="au-stat fail"><b>${d.failed||0}</b><span>失败记录</span></div>
+      <div class="au-stat wide"><span>图像引擎：${byeng||"暂无图片录入"}</span></div>
       <div class="au-stat wide"><span>${bysrc||"暂无批次"}</span></div>`;
   }
 
@@ -52,7 +54,8 @@
         esc((c.时间||"").slice(0,16)),
         esc(c.触发来源||""),
         "批次 #" + c.批次ID,
-        c.操作人 ? esc(c.操作人) : ""
+        c.操作人 ? esc(c.操作人) : "",
+        c.图像引擎 ? `<span class="au-engine ${c.图像引擎==='Qwen3-VL'?'vision':''}">${esc(c.图像引擎)}</span>` : ""
       ].filter(Boolean).map((x,i)=> i===0 ? x : `<span class="au-dot">·</span>${x}`).join("");
       const identity = [c.所在部门, c.岗位角色, c.在职状态].filter(Boolean);
       return `<div class="au-card ${fail?'fail':''}">

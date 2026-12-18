@@ -378,6 +378,7 @@ CREATE TABLE IF NOT EXISTS `log_roster_change` (
   `操作人` VARCHAR(64) NULL,
   `触发来源` VARCHAR(32) NULL,
   `来源凭证` VARCHAR(512) NULL,
+  `图像引擎` VARCHAR(32) NULL COMMENT '识别图片用的引擎：RapidOCR / Qwen3-VL（空=非图片录入或历史数据）',
   `时间` DATETIME DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`变更ID`),
   KEY `idx_rc_batch` (`批次ID`),
