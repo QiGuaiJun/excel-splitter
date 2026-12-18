@@ -40,6 +40,7 @@
 .au-sign.plus{color:var(--ok)}
 .au-sign.minus{color:var(--err)}
 .au-fail-reason{color:var(--err);font-size:13px;padding:12px;margin-top:10px;background:var(--err-soft);border-radius:10px}
+.au-fail-reason.code-conflict{font-weight:600;border:1px dashed var(--err-bar)}
 
 .au-result{font-size:11px;padding:3px 10px;border-radius:var(--ap-radius-pill);background:var(--ok-soft);color:var(--ok);white-space:nowrap;font-weight:600}
 .au-result.fail{background:var(--err-soft);color:var(--err)}

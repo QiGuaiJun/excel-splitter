@@ -6,7 +6,8 @@ import re
 import pandas as pd
 
 PHONE_RE = re.compile(r"^1\d{10}$")
-FIELDS = ["姓名", "手机号", "部门", "市场", "岗位", "在职状态", "入职时间", "离职时间"]
+FIELDS = ["姓名", "手机号", "部门", "市场", "岗位", "在职状态", "入职时间", "离职时间",
+          "岗位编码", "门店编码"]
 COL_ALIASES = {
     "名字": "姓名", "员工姓名": "姓名", "name": "姓名",
     "电话": "手机号", "联系方式": "手机号", "手机号码": "手机号", "phone": "手机号",
@@ -15,6 +16,9 @@ COL_ALIASES = {
     "角色": "岗位", "岗位角色": "岗位",
     "状态": "在职状态", "status": "在职状态",
     "入职日期": "入职时间", "离职日期": "离职时间",
+    # OA 离职/入职流程截图里的编码（用户 2026-12-18 要求补录）
+    "促销员编号": "岗位编码", "岗位编码": "岗位编码",
+    "终端编号": "门店编码", "终端编码": "门店编码", "门店编码": "门店编码",
 }
 
 
@@ -27,6 +31,13 @@ def _clean(v):
 
 def normalize_record(raw):
     out = {k: _clean(raw.get(k, "")) for k in FIELDS}
+    # 别名回填：调用方可能直接传「促销员编号」「终端编号」「员工姓名」等别名 key
+    # （表格路径在 extract_from_table 已映射，这里兜住 vision/直接构造的场景）。
+    for alias, canonical in COL_ALIASES.items():
+        if canonical in out and not out[canonical] and alias in raw:
+            v = _clean(raw.get(alias))
+            if v:
+                out[canonical] = v
     out["姓名"] = out["姓名"].replace(" ", "")
     # 手机号：去 +86 国家码与分隔符（+86-17774071577 → 17774071577）
     ph = re.sub(r"^\+?86[\s\-]*", "", out["手机号"])

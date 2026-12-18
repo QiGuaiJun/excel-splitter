@@ -71,7 +71,9 @@
         </div>` : ""}
         <div class="au-card-meta">${meta}</div>
         ${fail
-          ? `<div class="au-fail-reason">失败原因：${esc(c.失败原因||"失败")}${c.来源凭证?`（${esc(c.来源凭证)}）`:""}</div>`
+          ? (()=>{ const fr = c.失败原因||"失败";
+              const isCode = fr.indexOf("编码不一致") === 0;
+              return `<div class="au-fail-reason${isCode?' code-conflict':''}">${isCode?'⚠ ':''}${esc(fr)}${c.来源凭证?`（${esc(c.来源凭证)}）`:""}</div>`; })()
           : `<div class="au-card-fields">${(c.fields||[]).map(renderField).join("")}</div>`}
       </div>`;
     }).join("");
