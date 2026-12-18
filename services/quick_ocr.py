@@ -73,6 +73,24 @@ def _market_candidate(lines, known):
     return ""
 
 
+def _normalize_phone(s):
+    """把候选文本整理成标准 11 位手机号；不是手机号返回空字符串。
+
+    兼容 +86/86 前缀、空格、连字符，以及文本里夹着号码的情况。
+    """
+    s = (s or "").strip()
+    if not s:
+        return ""
+    cleaned = re.sub(r"^\+?86[\s\-]*", "", s).replace(" ", "").replace("-", "")
+    if PHONE_RE.match(cleaned):
+        return cleaned
+    m = re.search(r"\+?86(1\d{10})", cleaned)
+    if m and PHONE_RE.match(m.group(1)):
+        return m.group(1)
+    m = re.search(r"(?<!\d)1\d{10}(?!\d)", cleaned)
+    return m.group(0) if m else ""
+
+
 def lines_to_pairs(lines):
     """OA 表单：标签独立一行、值在下一行 → {字段: 值}。
     只取 OA_LABELS 里的标签；值行需不是另一个已知标签（避免把标签当值）。
@@ -91,13 +109,20 @@ def lines_to_pairs(lines):
         # 值不能是纯数字长串（身份证号等）——尤其姓名字段，避免标签错位时串到身份证号
         if field == "姓名" and re.fullmatch(r"\d{8,}", val):
             continue
-        # 手机号栏读到非手机号内容（如 OCR 把值或相邻文字误读成「自」/编号）时，
-        # 不能当值写入：字段保持空，交给 _recover_missing_values 从右侧单元格补读。
+        # 手机号栏的值常被 OCR 拆成多行误读（实测「自」「4」夹在真号码前），
+        # 先在紧邻值行取标准 11 位号；取不到就在到下一个标签为止的窗口里找。
         if field == "手机号":
-            check = re.sub(r"^\+?86[\s\-]*", "", val)
-            check = check.replace(" ", "").replace("-", "")
-            if not PHONE_RE.match(check):
-                continue
+            phone = _normalize_phone(val)
+            if not phone:
+                for nxt in lines[i + 2:]:
+                    if not nxt or nxt in known or nxt in _FORM_LABELS:
+                        break
+                    phone = _normalize_phone(nxt)
+                    if phone:
+                        break
+            if not phone:
+                continue  # 找不到合法号码就留空，交补读/人工，绝不写垃圾值
+            val = phone
         # 一个截图只一个人：姓名字段取第一个有效值（避免"交接促销名称"覆盖）
         if field in ("姓名", "手机号") and field in pairs:
             continue
@@ -107,6 +132,10 @@ def lines_to_pairs(lines):
             parts = [val]
             for nxt in lines[i + 2:]:
                 if not nxt or nxt in known:
+                    break
+                # 钉钉员工档案页会在部门下方重复一行姓名（如「综合管培生部 / 嵇彦」），
+                # 它不是部门路径的一部分，吞进去会把部门写成「综合管培生部嵇彦」。
+                if nxt == pairs.get("姓名"):
                     break
                 if not (_has_sep(parts[-1]) or _has_sep(nxt)):
                     break

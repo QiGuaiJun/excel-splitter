@@ -184,6 +184,34 @@ def test_invalid_phone_value_not_accepted():
     assert "手机号" in r["missing"]
 
 
+def test_phone_with_garbage_lines_before_real_number():
+    """钉钉员工档案页：手机号标签后夹「自」「4」误读行，真号码在后面（+86-...）。
+
+    真实故障：12-18 嵇彦档案截图，OCR 读出
+    「手机号 / 自 / 4 / +86-13335915901 / ☆」，真号码在窗口第 3 行。
+    """
+    lines = ["姓名", "嵇彦", "部门", "浙江森山生物科技有限公司-事业中心-综合管培生部",
+             "嵇彦", "职位", "综合管培生", "手机号", "自", "4", "+86-13335915901",
+             "☆", "员工档案"]
+    pairs = lines_to_pairs(lines)
+    assert pairs.get("手机号") == "13335915901"
+    assert pairs.get("部门") == "浙江森山生物科技有限公司-事业中心-综合管培生部"
+    assert pairs.get("岗位") == "综合管培生"
+    r = ocr_lines_to_records(lines)[0]
+    assert r["姓名"] == "嵇彦"
+    assert r["手机号"] == "13335915901"
+    assert "手机号" not in r["missing"]
+
+
+def test_phone_plus86_and_separators():
+    from services.quick_ocr import _normalize_phone
+    assert _normalize_phone("+86-13335915901") == "13335915901"
+    assert _normalize_phone("86 133 3591 5901") == "13335915901"
+    assert _normalize_phone("13335915901") == "13335915901"
+    assert _normalize_phone("自") == ""
+    assert _normalize_phone("") == ""
+
+
 # ---- 值单元格定点补读（2026-12-12 用户上传的「刘伟」入职截图）----
 # 现象：整图 OCR 读出了 44 行，标签「促销员姓名」读到了，但值「刘伟」整行漏检
 # （检测头对单独一个短名字的文本框不敏感，放大 2x/3x 仍漏），
