@@ -22,6 +22,13 @@ def _person(pid, name, phones=None, status="", market="X", dept_ok=True, role=""
             "dept_raw": "部门-" + name}
 
 
+def test_govern_module_has_counter_import():
+    """build() 里要用 Counter 汇总部门归一失败；曾因抽出 _build_stat 时把 import 一起移走
+    导致 --write 在 build() 末尾 NameError（2026-12-21）。这里锁定模块级 import。"""
+    from collections import Counter
+    assert gp.Counter is Counter
+
+
 def test_build_stat_counts_persons_phones_status():
     persons = [
         _person(1, "张三", ["13800000001", "13800000002"], status="在职"),

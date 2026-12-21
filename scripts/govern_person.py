@@ -19,6 +19,7 @@ import argparse
 import datetime
 import hashlib
 from collections import defaultdict
+from collections import Counter
 import openpyxl
 import pandas as pd
 import pymysql
