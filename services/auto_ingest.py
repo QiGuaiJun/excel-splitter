@@ -30,6 +30,7 @@ from api.paths_config import (
     get_local_config,
     get_roster_root,
 )
+from services import srcpaths
 
 CFG_PATH = get_local_config()["paths"]["legacy_source_config"]
 GOVERN = get_govern_script()
@@ -145,24 +146,26 @@ def _fill_dept_from_market(rec):
 
 
 def paths():
-    """从统一配置解析 (待录入目录, 已完成目录, 员工花名册.xlsx)。"""
+    """从统一配置解析 (待录入目录, 已完成目录, 员工花名册.xlsx)。
+
+    认知审计 A7：花名册 src 路径收敛到 services/srcpaths（全仓唯一出处），
+    pending/done 是录入业务专属目录，srcpaths 不涵盖，仍从配置读取。
+    """
     root = get_roster_root()
-    in_sub, done_sub, main_sub = "人员信息录入", "已完成", "花名册主表"
-    pending_name = "已录入"
+    in_sub, pending_name, done_sub = "人员信息录入", "已录入", "已完成"
     try:
         cfg = json.load(open(CFG_PATH, encoding="utf-8"))
         root = cfg.get("根目录", root)
         in_sub = cfg.get("录入根目录", in_sub)
         pending_name = cfg.get("待录入目录", pending_name)
         done_sub = cfg.get("已完成目录", done_sub)
-        main_sub = cfg.get("主表目录", main_sub)
     except Exception:
         pass
     pending = os.path.join(root, in_sub, pending_name)
     done = os.path.join(root, in_sub, done_sub)
-    src = os.path.join(root, main_sub, "员工花名册.xlsx")
-    if not os.path.exists(src):
-        src = os.path.join(root, "员工花名册.xlsx")
+    # 花名册路径走唯一出处：与 srcpaths.source_path() 同一份 源目录配置.json，
+    # 主表/辅助表子目录优先、根目录兜底，行为与原手写解析一致。
+    src = srcpaths.source_path("员工花名册.xlsx", CFG_PATH)
     return pending, done, src
 
 
