@@ -5,11 +5,14 @@
 
 本文件仅做应用启动与蓝图注册。所有业务逻辑在各 api/*.py 子模块中：
 - api/distribute.py   数据分发（拆分/汇总/模板/Excel 上传解析）
-- api/sources.py      分类与数据源 CRUD
-- api/collect.py      多通道采集（Excel / 文件夹 / 代码爬取）
-- api/clean.py        数据清洗
-- api/calc.py         数据计算（SQL / 表关联）
-- api/logs.py         运行历史
+- api/analysis.py     积分加钱购分析
+- api/delivery.py     交差/交付文件
+- api/desensitize.py  脱敏
+- api/onekey_relation.py 一键关系（订单↔人员）
+- api/qwkh.py         企微客户添加
+- api/quickentry.py   快速录入
+- api/roster_audit.py 花名册治理审计
+- api/warehouse.py    数仓表选择/导出
 
 历史：本文件原本 897 行，分发逻辑 600 行写在模块顶层；批次 4 把这些搬到了
 api/distribute.py。本文件只用 `from api.distribute import *` 重导出

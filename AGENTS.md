@@ -56,10 +56,9 @@ python tools/preflight.py --tests <当前测试数> --strict
 - 确实需要两种语义时用**不同函数名**，不要靠人记住哪个是哪个。
 - 源目录解析唯一出处：`services/srcpaths.py`。
 
-## 4. Design system
+## 7. Design system
 
 - Follow `DESIGN.md` at the repository root for all UI work: layout, color, type, spacing and components.
 - Use its tokens through the exported theme (`static/design-tokens.css` CSS variables). Never hard-code hex, px or font values.
 - Before finishing UI work, check the result against `DESIGN.md`.
-
 
