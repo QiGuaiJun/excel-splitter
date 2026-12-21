@@ -1,6 +1,8 @@
 # 数据工坊（DataForge）- 开发文档
 
-> **⚠️ 架构更新提示（2026-12-11）**：
+> **🛑 本文已废弃（2026-12-21 认知审计确认）——下方正文描述的 `api/sources.py`、`api/collect.py`、`api/logs.py`、`db/dao.py`、`db/connection.py`、3307 双轨等文件均已不存在，请勿按此文找文件或开发。新人唯一入口见根目录 `README.md`；业务全景见 [docs/工作逻辑-完整版.md](docs/工作逻辑-完整版.md)。**
+>
+> **⚠️ 架构更新提示（2026-12-11，历史留存）**：
 > - 旧版 `3307 excel_workbench_test` 双轨代码（`api/sources.py` / `api/collect.py` / `api/logs.py` / `db/dao.py` / `db/connection.py`）已于 2026-12-11 彻底清理；
 > - 当前统一使用 `3306 memberworkbench`，权威建库脚本见 [db/memberworkbench_schema.sql](db/memberworkbench_schema.sql)（一键初始化：`python -m db.init_memberworkbench`）；
 > - 本机路径与数据库配置统一放在 `config/local.json`（模板见 [config/local.example.json](config/local.example.json)）；

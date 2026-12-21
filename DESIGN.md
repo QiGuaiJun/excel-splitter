@@ -273,6 +273,8 @@ components:
     padding: 64px
 ---
 
+> **🛑 阅读提示（2026-12-21 认知审计）：本文 90% 篇幅是 Apple 官网摄影商店/产品画廊的分析，与本项目（本地数据表格工作台）无关。仅下方 `colors`/`typography` 等 design token 被 `static/design-tokens.css` 实际采用；Overview 及之后的官网组件章节请跳过。**
+
 ## Overview
 
 Apple's web presence is a masterclass in **reverent product photography framed by near-invisible UI**. Every page is a stack of edge-to-edge product "tiles" — alternating light and dark canvases, each centered on a hero headline, a one-line tagline, two tiny blue pill CTAs, and an impossibly crisp product render. Nothing competes with the product. Typography is confident but quiet; color is either pure white, an off-white parchment, or a near-black tile; interactive elements are a single, quiet blue.
