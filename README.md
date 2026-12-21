@@ -45,7 +45,7 @@ curl http://127.0.0.1:18765/api/health
 按 `AGENTS.md`，每次改动提交前必须跑（在**停止服务后**跑，否则单实例检查会报端口占用）：
 
 ```bat
-py -3 -m tools.preflight --tests 519
+py -3 -m tools.preflight --tests 534
 py -3 -m tools.preflight --no-instances   # 跳过单实例（端口）检查时
 py -3 -m pytest tests/ -q
 ```
@@ -59,19 +59,20 @@ py -3 -m pytest tests/ -q
 | `api/` | Flask 蓝图与路由入口（9 个模块），每个文件对应一个前端模块 | — |
 | `services/` | 业务逻辑层（识别、治理、分析、交付等） | — |
 | `db/` | MySQL `memberworkbench` 连接、schema、初始化（**权威表结构**） | ✅ 分析/服务真相源 |
-| `sql/` | 两份一次性数据清洗 SQL（交付查询菜谱，非代码引用） | — |
 | `configs/` | 用户维护的业务口径 JSON（市场映射、企微客户添加、积分加钱购等） | ✅ 业务口径真相源 |
 | `config/` | 本地连接示例（`local.example.json`） | — |
 | `data/sources/` | 采集数据镜像与上传暂存 | ❌ 一次性产物 |
 | `uploads/` | 上传文件 | ❌ |
 | `runtime/` | 运行时缓存、日志、onekey 批量产物 | ❌ |
-| `tmp/` | 临时文件与归档区（`tmp/archive/` 626 个历史脚本，**禁止运行**） | ❌ |
-| `models/` | Ollama 模型二进制（RapidOCR 主方案下非必需，可清理以省 ~7.3GB） | ❌ |
-| `tests/` | 回归测试（40 文件 / 519 用例） | — |
+| `tmp/` | 临时文件与归档区（`tmp/archive/` 632 个历史文件：630 个脚本 + 2 份快照 SQL，**禁止运行**） | ❌ |
+| `models/` | Ollama 模型二进制（`OLLAMA_MODELS` 指向此目录；RapidOCR 缺字段时才调 Qwen3-VL 兜底，本机 Ollama 未运行时可清理以省 ~7.3GB） | ❌ |
+| `tests/` | 回归测试（43 文件 / 534 用例） | — |
 | `tools/preflight.py` | 提交守门脚本（C1~C6） | — |
 | `scripts/govern_person.py` | 唯一生产治理脚本（11 源表合并、人员主档重建） | — |
 | `static/`、`templates/` | 前端资源与页面 | — |
 | `docs/` | 文档（见下方导航） | — |
+
+> 2026-12-21 资产清理：`sql/` 两份一次性 SQL 已移入 `tmp/archive/sql_snapshots/`；`tmp/archive/` 含 4 个 runtime 归档脚本；`prototypes/` 已删；MySQL 旧备份表已清理到仅留最新 1 组（3 张），备份转储在 `tmp/backup_dump/`。
 
 **数据真相源速记**：花名册字段以外部 `员工花名册.xlsx` 为准；人员判断以 `cfg_person_decision` 为准（永不重建）；分析结论以 MySQL `dim_person` / `ads_*` 为准。SQLite `*.xlsx.roster.db` 只是快速录入的事务缓冲，最终投影回 xlsx。
 

@@ -60,7 +60,7 @@ def _is_stable(src, now=None):
 
 
 def run_governance():
-    """跑一次治理（优先同进程直调，重放判断记忆）。返回 (ok, msg)。"""
+    """跑一次治理（统一走独立子进程，重放判断记忆）。返回 (ok, msg)。"""
     from services.roster_govern import trigger_governance
     return trigger_governance(GOVERN)
 
