@@ -53,8 +53,35 @@ def test_memberworkbench_schema_contains_all_core_tables():
         "analysis_batch", "analysis_run_log", "log_sync",
         "log_manual_override", "log_roster_batch", "log_roster_change",
         "roster_snapshot",
+        # 2026-12-21 认知审计 B2：这三张真实业务表曾游离在 schema 之外，
+        # 新库 init 后跑不通一键关系 / 企微客户添加，现补进 schema 并守护。
+        "ads_onekey_relation_result", "ods_qw_contact", "ads_qw_contact",
     ):
         assert f"CREATE TABLE IF NOT EXISTS `{tbl}`" in sql
+
+
+def test_core_tables_ddl_matches_govern_rebuild():
+    """认知审计 B1：schema 的 3 张核心表定义须与 govern_person 重建 DDL 一致。
+
+    治理时 govern_person.py 会 RENAME→CREATE 重建这三张表。若 schema 定义漂移，
+    空库 init 出的结构与治理后不一致，新人会被两套真相搞混。
+    """
+    schema = Path(SCHEMA_PATH).read_text(encoding="utf-8")
+    govern = (ROOT / "scripts" / "govern_person.py").read_text(encoding="utf-8")
+    # schema 用反引号包裹列名，govern_person 不用——统一去掉反引号再比对
+    schema = schema.replace("`", "")
+    govern = govern.replace("`", "")
+    # 关键类型签名：任一方改了没同步就会失配
+    for token in (
+        "业务键 VARCHAR(32)", "员工姓名 VARCHAR(64)", "入职时间 DATE",
+        "是否多部门 VARCHAR(16)", "uk_bizkey", "idx_status",
+    ):
+        assert token in schema, f"schema 缺少：{token}"
+        assert token in govern, f"govern_person 重建 DDL 缺少：{token}（两边需同步）"
+    for token in ("生效起 DATE", "生效止 DATE", "idx_pid"):
+        assert token in schema and token in govern, f"dim_person_phone 漂移：{token}"
+    for token in ("涉及人员ID BIGINT", "冲突详情 VARCHAR(1024)", "idx_type"):
+        assert token in schema and token in govern, f"dim_person_conflict 漂移：{token}"
 
 
 def test_no_legacy_3307_modules_remain():

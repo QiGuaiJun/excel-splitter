@@ -1,6 +1,14 @@
 -- ============================================================
 -- memberworkbench 权威数仓建表脚本（幂等，安全可重复执行）
 -- 所有语句均使用 IF NOT EXISTS，不会破坏已有数据。
+--
+-- 【建表真相源说明】dim_person / dim_person_phone / dim_person_conflict 三张表
+-- 在人员治理时由 scripts/govern_person.py:673-722 用自己的 DDL 执行
+-- RENAME→CREATE 重建。本文件中这三张表的定义必须与 govern_person.py 保持一致
+-- （列类型、索引名皆然），否则空库 init 出来的结构与治理后不一致。
+-- 修改这三张表时请同步改两处。其余表以本文件为唯一建表源。
+-- ods_qw_contact / ads_qw_contact 的业务列由 services/qwkh.py::init_tables
+-- 按 configs/ 配置动态维护，本文件只定义骨架/默认列，详见对应注释。
 -- ============================================================
 
 CREATE DATABASE IF NOT EXISTS `memberworkbench`
@@ -10,58 +18,63 @@ CREATE DATABASE IF NOT EXISTS `memberworkbench`
 USE `memberworkbench`;
 
 -- 1. 人员主档
+-- ⚠️ 与 scripts/govern_person.py:673-696 的 DDL 保持一致（治理时会重建本表）
 CREATE TABLE IF NOT EXISTS `dim_person` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
-  `业务键` VARCHAR(64) NULL,
-  `员工姓名` VARCHAR(100) NOT NULL DEFAULT '',
-  `人员编号` VARCHAR(64) NULL,
-  `所在部门` VARCHAR(200) NULL,
-  `归属市场` VARCHAR(100) NULL,
-  `岗位角色` VARCHAR(100) NULL,
-  `在职状态` VARCHAR(32) NULL,
-  `入职时间` VARCHAR(32) NULL,
-  `离职时间` VARCHAR(32) NULL,
-  `门店编码` VARCHAR(100) NULL,
-  `岗位编码` VARCHAR(100) NULL,
-  `是否多部门` TINYINT NOT NULL DEFAULT 0,
-  `是否信息完整` TINYINT NOT NULL DEFAULT 1,
+  `业务键` VARCHAR(32) NOT NULL DEFAULT '' COMMENT '稳定锚点：姓名+号码+入职+来源哈希',
+  `员工姓名` VARCHAR(64) NOT NULL DEFAULT '',
+  `人员编号` VARCHAR(32) NOT NULL DEFAULT '',
+  `所在部门` VARCHAR(128) NOT NULL DEFAULT '',
+  `归属市场` VARCHAR(64) NOT NULL DEFAULT '',
+  `岗位角色` VARCHAR(128) NOT NULL DEFAULT '',
+  `在职状态` VARCHAR(16) NOT NULL DEFAULT '',
+  `入职时间` DATE NULL,
+  `离职时间` DATE NULL,
+  `门店编码` VARCHAR(32) NOT NULL DEFAULT '',
+  `岗位编码` VARCHAR(32) NOT NULL DEFAULT '',
+  `是否多部门` VARCHAR(16) NOT NULL DEFAULT '',
+  `是否信息完整` VARCHAR(16) NOT NULL DEFAULT '',
   `是否健康顾问` TINYINT NOT NULL DEFAULT 0,
-  `来源表` VARCHAR(255) NULL,
-  `首次入库` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  `最后更新` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `来源表` VARCHAR(128) NOT NULL DEFAULT '',
+  `首次入库` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `最后更新` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_biz_key` (`业务键`),
-  KEY `idx_person_name` (`员工姓名`),
-  KEY `idx_person_market` (`归属市场`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  UNIQUE KEY `uk_bizkey` (`业务键`),
+  KEY `idx_name` (`员工姓名`),
+  KEY `idx_market` (`归属市场`),
+  KEY `idx_status` (`在职状态`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='人员主档（花名册治理后）';
 
 -- 2. 人员手机号别名表
+-- ⚠️ 与 scripts/govern_person.py:697-708 的 DDL 保持一致
 CREATE TABLE IF NOT EXISTS `dim_person_phone` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `人员ID` BIGINT NOT NULL,
   `手机号` VARCHAR(32) NOT NULL,
-  `生效起` VARCHAR(32) NULL,
-  `生效止` VARCHAR(32) NULL,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  `生效起` DATE NULL,
+  `生效止` DATE NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_phone` (`手机号`),
-  KEY `idx_person_id` (`人员ID`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  KEY `idx_pid` (`人员ID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='人员手机号（一人多号）';
 
 -- 3. 人员冲突表
+-- ⚠️ 与 scripts/govern_person.py:709-722 的 DDL 保持一致
 CREATE TABLE IF NOT EXISTS `dim_person_conflict` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
-  `涉及人员ID` VARCHAR(255) NULL,
-  `涉及手机号` VARCHAR(128) NULL,
-  `冲突类型` VARCHAR(64) NOT NULL DEFAULT '',
-  `冲突详情` TEXT NULL,
+  `涉及人员ID` BIGINT NOT NULL DEFAULT 0,
+  `涉及手机号` VARCHAR(32) NOT NULL DEFAULT '',
+  `冲突类型` VARCHAR(32) NOT NULL DEFAULT '',
+  `冲突详情` VARCHAR(1024) NOT NULL DEFAULT '',
   `待裁决` TINYINT NOT NULL DEFAULT 1,
-  `裁决结果` VARCHAR(255) NULL,
-  `裁决人` VARCHAR(64) NULL,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  `裁决结果` VARCHAR(128) NOT NULL DEFAULT '',
+  `裁决人` VARCHAR(64) NOT NULL DEFAULT '',
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_conflict_pending` (`待裁决`, `冲突类型`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  KEY `idx_type` (`冲突类型`),
+  KEY `idx_pid` (`涉及人员ID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='人员冲突待裁决';
 
 -- 4. 用户判断记忆表（永不重建）
 CREATE TABLE IF NOT EXISTS `cfg_person_decision` (
@@ -436,3 +449,59 @@ CREATE TABLE IF NOT EXISTS `log_qw_batch` (
   INDEX `idx_qw_log_fp` (`指纹`),
   INDEX `idx_qw_log_start` (`开始时间`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 22. 企微客户添加原始层（ODS）
+-- 业务列（客户名称/手机/标签组1..36 等）由 services/qwkh.py::init_tables 按
+-- configs/企微客户添加.json 的 RAW_COLUMNS 动态建列/补列；此处只定义骨架。
+CREATE TABLE IF NOT EXISTS `ods_qw_contact` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `批次号` VARCHAR(64) NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  INDEX `idx_qw_ods_batch` (`批次号`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='企微客户添加原始层（业务列由 qwkh.py 动态维护）';
+
+-- 23. 企微客户添加结果层（ADS）
+-- 业务列由 services/qwkh.py::init_tables 按 keep_columns 动态建列/补列；此处只定义骨架。
+CREATE TABLE IF NOT EXISTS `ads_qw_contact` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `批次号` VARCHAR(64) NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  INDEX `idx_qw_ads_batch` (`批次号`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='企微客户添加结果层（业务列由 qwkh.py 动态维护）';
+
+-- 24. 一键关系结果表（ADS）—— 与真实库 SHOW CREATE TABLE 一致。
+-- 唯一键 uk_order_goods(订单号,商品名称) 使 INSERT_SQL 的 ON DUPLICATE KEY UPDATE 生效。
+CREATE TABLE IF NOT EXISTS `ads_onekey_relation_result` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `任务ID` VARCHAR(32) NOT NULL DEFAULT 'okrel' COMMENT '固定 okrel',
+  `批次号` VARCHAR(32) NOT NULL DEFAULT '',
+  `时间区间` VARCHAR(32) NOT NULL DEFAULT '' COMMENT '一键关系为全量，写「全部」',
+  `健康值` INT NOT NULL DEFAULT '0' COMMENT '0-100',
+  `健康值原因` VARCHAR(1024) NOT NULL DEFAULT '',
+  `是否人工干预` TINYINT NOT NULL DEFAULT '0',
+  `订单号` VARCHAR(64) NOT NULL DEFAULT '',
+  `健康顾问` VARCHAR(64) NOT NULL DEFAULT '',
+  `归属市场` VARCHAR(64) NOT NULL DEFAULT '',
+  `购买属性` VARCHAR(16) NOT NULL DEFAULT '' COMMENT '自购/顾客',
+  `买家姓名` VARCHAR(64) NOT NULL DEFAULT '',
+  `人员编码` VARCHAR(64) NOT NULL DEFAULT '',
+  `买家手机号` VARCHAR(16) NOT NULL DEFAULT '',
+  `商品数量` VARCHAR(32) NOT NULL DEFAULT '',
+  `订单创建时间` DATETIME DEFAULT NULL,
+  `订单成交金额` DECIMAL(12,2) NOT NULL DEFAULT '0.00',
+  `商品名称` VARCHAR(128) NOT NULL DEFAULT '',
+  `订单抵用积分数` BIGINT NOT NULL DEFAULT '0',
+  `渠道` VARCHAR(64) NOT NULL DEFAULT '',
+  `订单状态` VARCHAR(32) NOT NULL DEFAULT '' COMMENT '一键关系不过滤，故留存状态',
+  `来源手机号` VARCHAR(16) NOT NULL DEFAULT '' COMMENT '命中匹配的那个号（买家或收货人）',
+  `匹配层` VARCHAR(16) NOT NULL DEFAULT '' COMMENT 'ads/花名册/小票，便于追溯',
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_order_goods` (`订单号`, `商品名称`),
+  KEY `idx_batch` (`批次号`),
+  KEY `idx_phone` (`买家手机号`),
+  KEY `idx_consultant` (`健康顾问`),
+  KEY `idx_health` (`健康值`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='ADS: 一键关系专用结果表（读 ods 全量订单，不过滤不清洗）';
