@@ -86,6 +86,71 @@ def list_tasks():
         conn.close()
 
 
+def _write_dwd_rows(cur, dwd_rows, start, end_exclusive):
+    """DWD 层：先删同区间旧明细，再逐行写清洗后明细（run_analysis 抽出）。"""
+    cur.execute(
+        "DELETE FROM dwd_order_cleaned "
+        "WHERE 订单创建时间 >= %s AND 订单创建时间 < %s",
+        (start, end_exclusive))
+    for d in dwd_rows:
+        cur.execute(
+            "INSERT INTO dwd_order_cleaned "
+            "(订单号, 商品名称, 订单状态, 订单创建时间, 买家姓名, 买家手机号, "
+            " 收货人提货人, 收货人手机号, 订单抵用积分数, 商品实际成交金额, "
+            " 一级分类, 手机号是否脏) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (d["订单号"], d["商品名称"], d["订单状态"], d["订单创建时间"],
+             d["买家姓名"], d["买家手机号"], d["收货人提货人"],
+             d["收货人手机号"], d["订单抵用积分数"],
+             d["商品实际成交金额"], d["一级分类"], d["手机号是否脏"]))
+
+
+def _write_analysis_results(cur, results, task_key, batch_no, label, start, end_exclusive):
+    """ADS + DWS 层 upsert 结果，并清理本区间内未产出的陈旧结论（run_analysis 抽出）。"""
+    for r in results:
+        cur.execute(
+            "INSERT INTO ads_analysis_result "
+            "(任务ID, 批次号, 时间区间, 健康值, 健康值原因, 是否人工干预, 订单号, "
+            " 健康顾问, 归属市场, 购买属性, 买家姓名, 人员编码, 买家手机号, 商品数量, "
+            " 订单创建时间, 订单成交金额, 商品名称, 订单抵用积分数) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+            "ON DUPLICATE KEY UPDATE "
+            "任务ID=VALUES(任务ID), 批次号=VALUES(批次号), 时间区间=VALUES(时间区间), "
+            "健康值=VALUES(健康值), 健康值原因=VALUES(健康值原因), "
+            "是否人工干预=VALUES(是否人工干预), 健康顾问=VALUES(健康顾问), "
+            "归属市场=VALUES(归属市场), 购买属性=VALUES(购买属性), "
+            "买家姓名=VALUES(买家姓名), 人员编码=VALUES(人员编码), "
+            "买家手机号=VALUES(买家手机号), 商品数量=VALUES(商品数量), "
+            "订单创建时间=VALUES(订单创建时间), 订单成交金额=VALUES(订单成交金额), "
+            "商品名称=VALUES(商品名称), 订单抵用积分数=VALUES(订单抵用积分数)",
+            (task_key, batch_no, label, r["健康值"], r["健康值原因"], r["是否人工干预"],
+             r["订单号"], r["健康顾问"], r["归属市场"], r["购买属性"],
+             r["买家姓名"], r["人员编码"], r["买家手机号"], r["商品数量"],
+             r["订单创建时间"], r["订单成交金额"], r["商品名称"],
+             r["订单抵用积分数"]))
+
+    # 同步写 dws_order_matched（订单号唯一，upsert）
+    for r in results:
+        cur.execute(
+            "INSERT INTO dws_order_matched "
+            "(订单号, 健康顾问, 归属市场, 购买属性, 健康值, 健康值原因, 是否人工干预) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s) "
+            "ON DUPLICATE KEY UPDATE "
+            "健康顾问=VALUES(健康顾问), 归属市场=VALUES(归属市场), "
+            "购买属性=VALUES(购买属性), 健康值=VALUES(健康值), "
+            "健康值原因=VALUES(健康值原因), 是否人工干预=VALUES(是否人工干预)",
+            (r["订单号"], r["健康顾问"], r["归属市场"], r["购买属性"],
+             r["健康值"], r["健康值原因"], r["是否人工干预"]))
+
+    # 清理「本次区间内、但这一批没产出的」陈旧结论
+    cur.execute(
+        "DELETE FROM ads_analysis_result "
+        "WHERE 任务ID=%s AND 批次号<>%s "
+        "  AND 订单创建时间 >= %s AND 订单创建时间 < %s",
+        (task_key, batch_no, start, end_exclusive))
+    return cur.rowcount
+
+
 @bp.route("/analysis/run", methods=["POST"])
 def run_analysis():
     """运行一个分析任务。JSON: {task_key, month, operator?}。
@@ -174,71 +239,11 @@ def run_analysis():
                 on_step=progress)
 
             progress("清洗入库", 75)
-            # DWD 层：先删同区间旧数据，再写清洗后明细
-            cur.execute(
-                "DELETE FROM dwd_order_cleaned "
-                "WHERE 订单创建时间 >= %s AND 订单创建时间 < %s",
-                (start, end_exclusive))
-            for d in dwd_rows:
-                cur.execute(
-                    "INSERT INTO dwd_order_cleaned "
-                    "(订单号, 商品名称, 订单状态, 订单创建时间, 买家姓名, 买家手机号, "
-                    " 收货人提货人, 收货人手机号, 订单抵用积分数, 商品实际成交金额, "
-                    " 一级分类, 手机号是否脏) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                    (d["订单号"], d["商品名称"], d["订单状态"], d["订单创建时间"],
-                     d["买家姓名"], d["买家手机号"], d["收货人提货人"],
-                     d["收货人手机号"], d["订单抵用积分数"],
-                     d["商品实际成交金额"], d["一级分类"], d["手机号是否脏"]))
+            _write_dwd_rows(cur, dwd_rows, start, end_exclusive)
 
             progress("写入结果", 88)
-            # ADS 层：订单号唯一 —— 一个订单永远只有一条当前结论。
-            # 不再按「任务+区间」删旧，改为按订单号 upsert：重复跑同一批订单只会更新，
-            # 不会在不同区间下各存一份（这是之前「114 单存两遍」的根因）。
-            for r in results:
-                cur.execute(
-                    "INSERT INTO ads_analysis_result "
-                    "(任务ID, 批次号, 时间区间, 健康值, 健康值原因, 是否人工干预, 订单号, "
-                    " 健康顾问, 归属市场, 购买属性, 买家姓名, 人员编码, 买家手机号, 商品数量, "
-                    " 订单创建时间, 订单成交金额, 商品名称, 订单抵用积分数) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-                    "ON DUPLICATE KEY UPDATE "
-                    "任务ID=VALUES(任务ID), 批次号=VALUES(批次号), 时间区间=VALUES(时间区间), "
-                    "健康值=VALUES(健康值), 健康值原因=VALUES(健康值原因), "
-                    "是否人工干预=VALUES(是否人工干预), 健康顾问=VALUES(健康顾问), "
-                    "归属市场=VALUES(归属市场), 购买属性=VALUES(购买属性), "
-                    "买家姓名=VALUES(买家姓名), 人员编码=VALUES(人员编码), "
-                    "买家手机号=VALUES(买家手机号), 商品数量=VALUES(商品数量), "
-                    "订单创建时间=VALUES(订单创建时间), 订单成交金额=VALUES(订单成交金额), "
-                    "商品名称=VALUES(商品名称), 订单抵用积分数=VALUES(订单抵用积分数)",
-                    (task_key, batch_no, label, r["健康值"], r["健康值原因"], r["是否人工干预"],
-                     r["订单号"], r["健康顾问"], r["归属市场"], r["购买属性"],
-                     r["买家姓名"], r["人员编码"], r["买家手机号"], r["商品数量"],
-                     r["订单创建时间"], r["订单成交金额"], r["商品名称"],
-                     r["订单抵用积分数"]))
-
-            # 同步写 dws_order_matched（订单号唯一，upsert）
-            for r in results:
-                cur.execute(
-                    "INSERT INTO dws_order_matched "
-                    "(订单号, 健康顾问, 归属市场, 购买属性, 健康值, 健康值原因, 是否人工干预) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s) "
-                    "ON DUPLICATE KEY UPDATE "
-                    "健康顾问=VALUES(健康顾问), 归属市场=VALUES(归属市场), "
-                    "购买属性=VALUES(购买属性), 健康值=VALUES(健康值), "
-                    "健康值原因=VALUES(健康值原因), 是否人工干预=VALUES(是否人工干预)",
-                    (r["订单号"], r["健康顾问"], r["归属市场"], r["购买属性"],
-                     r["健康值"], r["健康值原因"], r["是否人工干预"]))
-
-            # 清理「本次区间内、但这一批没产出的」陈旧结论：
-            # 订单已经从 ODS 里消失（退货/撤销/商品改分类），旧结论不能留在库里斯混。
-            # 只动本区间 + 本任务，且排除本批次已写的行，不影响其他区间与其他任务。
-            cur.execute(
-                "DELETE FROM ads_analysis_result "
-                "WHERE 任务ID=%s AND 批次号<>%s "
-                "  AND 订单创建时间 >= %s AND 订单创建时间 < %s",
-                (task_key, batch_no, start, end_exclusive))
-            stale_deleted = cur.rowcount
+            stale_deleted = _write_analysis_results(
+                cur, results, task_key, batch_no, label, start, end_exclusive)
 
             # 更新最后运行时间
             cur.execute(
@@ -766,4 +771,3 @@ def download_result():
         as_attachment=True,
         download_name=f"{task_key}_{month}_明细.csv",
     )
-
