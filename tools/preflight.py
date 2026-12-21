@@ -181,9 +181,9 @@ def _function_bodies(text, func_name):
 def check_duplicate_function(root, func_name):
     """只报「函数体完全相同」的多份实现 —— 那才是复制粘贴式漂移。
 
-    刻意写成不同行为的同名函数（如 analysis.trim_amount 把 None 归一成 "0"、
-    delivery.trim_amount 把 None 返 ""）不算问题：它们本来就是两种语义。
-    返回 [] 表示没有真重复。
+    注意：本函数不抓「同名不同义」（函数体不同即放过）。对必须全仓唯一的
+    关键函数（如 trim_amount），另由 check_duplicate_definition 兜底。
+    返回 [] 表示没有函数体完全相同的复制粘贴。
     """
     all_defs = {}   # 规范化函数体 -> [位置...]
     for path in iter_sources(root):
@@ -199,6 +199,24 @@ def check_duplicate_function(root, func_name):
         if len(locs) > 1:
             hits.extend(locs)
     return hits
+
+
+def check_duplicate_definition(root, func_name):
+    """同名函数定义出现多次（哪怕函数体不同）就报 —— 用于「全仓只许一份」的硬要求。
+
+    与 check_duplicate_function 的区别：后者只抓「函数体完全相同」的复制粘贴；
+    本函数抓「同名多份实现」本身（含刻意写成不同行为的同名不同义）。
+    2026-12-15 裁决第 5 项要求仓库里只有一个 trim_amount，用它兜底。
+    """
+    hits = []
+    for path in iter_sources(root):
+        if not path.lower().endswith(".py"):
+            continue
+        text = _read(path)
+        for lineno, _body in _function_bodies(text, func_name):
+            hits.append("%s:%d 定义了同名函数 %s（全仓只许一份）"
+                        % (_rel(root, path), lineno, func_name))
+    return hits if len(hits) > 1 else []
 
 
 # 关键函数：一旦有第二份实现，几乎必然漂移
@@ -379,6 +397,8 @@ def run_all(root, instances=None, actual_tests=None):
     dup = []
     for fn in CRITICAL_FUNCS:
         dup.extend(check_duplicate_function(root, fn))
+    # 2026-12-15 裁决第 5 项：trim_amount 全仓只许一份（含同名不同义）
+    dup.extend(check_duplicate_definition(root, "trim_amount"))
     add("C2", "P1", "关键函数只有一份实现", dup)
 
     const = []

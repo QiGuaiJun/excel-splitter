@@ -45,16 +45,22 @@ def mask_phone(p):
 
 
 def trim_amount(v):
-    """金额去尾零：9.90 -> 9.9，9.00 -> 9。"""
+    """金额去尾零（全仓唯一实现）：9.90 -> 9.9，9.00 -> 9，9.95 -> 10，空值 -> 0。
+
+    2026-12-15 裁决第 5 项：统一金额格式为「数值输出、整数不带小数点、
+    有小数保留 1 位（四舍五入后整数则写成整数）、空值输出 0」。
+    原先 delivery.py 另有一份同名不同义的实现，已删除并改引本函数。
+    """
     if v is None:
         return "0"
     try:
         f = float(v)
     except (TypeError, ValueError):
         return "0"
-    if f == int(f):
-        return str(int(f))
-    return f"{f:.1f}"
+    r = round(f, 1)
+    if r == int(r):
+        return str(int(r))
+    return f"{r:.1f}"
 
 
 def clean_phone(v):
