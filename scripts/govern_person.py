@@ -328,6 +328,34 @@ def read_extra_roles():
 
 
 # ---------------------------------------------------------------- 主流程
+def _build_stat(persons, conflicts, base_cnt, aux_new, aux_second, aux_status_fixed,
+                role_filled, aux_skip, hr_hit, hr_name):
+    """汇总 build() 的统计 dict（纯计算，认知审计阶段2从 build 抽出，便于单测）。"""
+    phmap = {}
+    for p in persons:
+        for ph in p["phones"]:
+            phmap.setdefault(ph, []).append(p["pid"])
+    stat = {
+        "底表入库": base_cnt,
+        "辅助表补录新人": aux_new,
+        "辅助表补第二号": aux_second,
+        "辅助表补录后补定状态": aux_status_fixed,
+        "补空岗位角色": role_filled,
+        "辅助表跳过": aux_skip,
+        "人员总数": len(persons),
+        "手机号总数": sum(len(p["phones"]) for p in persons),
+        "唯一手机号": len(phmap),
+        "人事表匹配": hr_hit,
+    }
+    from collections import Counter
+    stat["在职状态"] = dict(Counter(p["status"] or "(空)" for p in persons))
+    stat["职能部门"] = sum(1 for p in persons if p["market"] == "职能部门")
+    stat["部门归一失败"] = sum(1 for p in persons if not p["dept_ok"])
+    stat["健康顾问(岗位角色)"] = sum(1 for p in persons if p["岗位角色"] in ROLE_CONSULTANT)
+    stat["冲突"] = dict(Counter(c["type"] for c in conflicts))
+    return stat
+
+
 def build():
     base = read_base()
     hr, hr_name = read_hr()
@@ -591,25 +619,9 @@ def build():
     for p in persons:
         p["人员编号"] = ""
 
-    # 7) 统计
-    stat = {
-        "底表入库": base_cnt,
-        "辅助表补录新人": aux_new,
-        "辅助表补第二号": aux_second,
-        "辅助表补录后补定状态": aux_status_fixed,
-        "补空岗位角色": role_filled,
-        "辅助表跳过": aux_skip,
-        "人员总数": len(persons),
-        "手机号总数": sum(len(p["phones"]) for p in persons),
-        "唯一手机号": len(phmap),
-        "人事表匹配": hr_hit,
-    }
-    from collections import Counter
-    stat["在职状态"] = dict(Counter(p["status"] or "(空)" for p in persons))
-    stat["职能部门"] = sum(1 for p in persons if p["market"] == "职能部门")
-    stat["部门归一失败"] = sum(1 for p in persons if not p["dept_ok"])
-    stat["健康顾问(岗位角色)"] = sum(1 for p in persons if p["岗位角色"] in ROLE_CONSULTANT)
-    stat["冲突"] = dict(Counter(c["type"] for c in conflicts))
+    # 7) 统计（纯计算逻辑抽到 _build_stat，便于单测）
+    stat = _build_stat(persons, conflicts, base_cnt, aux_new, aux_second,
+                       aux_status_fixed, role_filled, aux_skip, hr_hit, hr_name)
 
     fail_dept = Counter(p["dept_raw"] for p in persons if not p["dept_ok"])
     return persons, conflicts, stat, fail_dept, hr_name
