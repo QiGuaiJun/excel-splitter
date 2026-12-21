@@ -118,3 +118,54 @@ def test_new_person_gets_codes():
     assert err is None and change["action"] == "NEW"
     assert change["new"]["岗位编码"] == "P0012163"
     assert change["new"]["门店编码"] == "T0005015"
+
+
+# ---------- 姓名冲突拦截（用户 2026-12-21）----------
+
+def test_conflict_when_name_differs():
+    """手机号命中但姓名不一致 → 整条 CONFLICT 暂缓，提示人工核对。"""
+    person = {"员工姓名": "张三", "手机号码": "13735382072",
+              "岗位编码": "P0012163", "门店编码": "T0005015"}
+    change, err = auto_ingest.build_change(_rec(), _idx(person))  # 截图姓名=杜雅芬
+    assert err is None
+    assert change["action"] == "CONFLICT"
+    assert change["conflict_kind"] == "姓名不一致"
+    assert any(c["字段"] == "员工姓名" and c["截图值"] == "杜雅芬"
+               and c["主档值"] == "张三" for c in change["conflicts"])
+    # 快照记的是主档姓名，供改主档后自动重试比对
+    assert change["conflict_snapshot"]["员工姓名"] == "张三"
+
+
+def test_name_and_code_conflict_combined():
+    """姓名和编码都不一致 → 合并冲突，kind=姓名/编码不一致。"""
+    person = {"员工姓名": "张三", "手机号码": "13735382072",
+              "岗位编码": "P0099999", "门店编码": "T0005015"}
+    change, err = auto_ingest.build_change(_rec(), _idx(person))
+    assert err is None and change["action"] == "CONFLICT"
+    assert change["conflict_kind"] == "姓名/编码不一致"
+    fields = {c["字段"] for c in change["conflicts"]}
+    assert "员工姓名" in fields and "岗位编码" in fields
+    assert set(change["conflict_snapshot"]) == {"员工姓名", "岗位编码"}
+
+
+def test_no_name_conflict_when_master_name_empty():
+    """主档姓名为空 → 不判姓名冲突，正常 UPDATE。"""
+    person = {"员工姓名": "", "手机号码": "13735382072",
+              "岗位编码": "P0012163", "门店编码": "T0005015"}
+    change, err = auto_ingest.build_change(_rec(), _idx(person))
+    assert err is None and change["action"] == "UPDATE"
+
+
+def test_no_name_conflict_when_names_match():
+    """姓名一致 → 正常 UPDATE，不产生冲突。"""
+    person = {"员工姓名": "杜雅芬", "手机号码": "13735382072",
+              "岗位编码": "P0012163", "门店编码": "T0005015"}
+    change, err = auto_ingest.build_change(_rec(), _idx(person))
+    assert err is None and change["action"] == "UPDATE"
+    assert auto_ingest.detect_name_conflict(_rec(), person) == []
+
+
+def test_detect_name_conflict_empty_shot():
+    """截图姓名为空 → 不判冲突（无法比对）。"""
+    assert auto_ingest.detect_name_conflict(
+        {"姓名": ""}, {"员工姓名": "张三"}) == []

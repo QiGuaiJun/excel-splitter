@@ -78,6 +78,30 @@ def detect_code_conflict(rec, person):
             conflicts.append({"字段": header, "截图值": shot, "主档值": master})
     return conflicts
 
+
+def detect_name_conflict(rec, person):
+    """检测截图姓名与主档姓名是否冲突（用户 2026-12-21）。
+
+    场景：手机号命中已有人员，但截图姓名与主档姓名不同 → 可能是手机号换人
+    （号码回收再分配），静默写库会把新人的岗位/部门记到旧人名下、旧姓名还留着。
+    故暂缓录入、提示人工核对，主档姓名被人工改对后自动重试。
+
+    规则：截图姓名为空 → 不判断（缺截图姓名无法比对）；
+         主档姓名为空 → 不判断（缺主档姓名无法比对）；
+         两者都有且不一致 → 冲突。
+    返回冲突列表 [{字段, 截图值, 主档值}, ...]，无冲突返回 []。
+    """
+    shot = str(rec.get("姓名", "") or "").strip()
+    if not shot:
+        return []
+    master = str(person.get("员工姓名", "") or "").strip()
+    if not master:
+        return []
+    if master != shot:
+        return [{"字段": "员工姓名", "截图值": shot, "主档值": master}]
+    return []
+
+
 # 市场归一：花名册只有「所在部门」列没有「归属市场」列，治理脚本从「所在部门」算市场。
 # OA 入职/离职截图常常只有市场、没有部门 → 需把归一后的标准市场名写进「所在部门」，
 # 否则治理 norm_dept() 认不出会误判成「职能部门」。
@@ -209,14 +233,22 @@ def build_change(rec, idx):
     if pid is not None:
         # 同人：只更新截图里有、且与主档不一致的字段（不动姓名/手机号）
         person = idx["persons"].get(pid, {})
-        # 编码冲突拦截（用户 2026-12-18）：截图编码与主档已有编码不一致 → 整条暂不录入，
-        # 交人工改主档后自动重试。主档编码为空时允许补录，不算冲突。
-        conflicts = detect_code_conflict(rec, person)
+        # 冲突拦截（用户 2026-12-18 编码 / 2026-12-21 姓名）：
+        # 截图与主档的姓名或编码不一致 → 整条暂不录入，交人工改主档后自动重试。
+        # 主档编码为空时允许补录，不算冲突；姓名/编码任一方为空也不判姓名冲突。
+        conflicts = detect_name_conflict(rec, person) + detect_code_conflict(rec, person)
         if conflicts:
+            has_name = any(c["字段"] == "员工姓名" for c in conflicts)
+            has_code = any(c["字段"] != "员工姓名" for c in conflicts)
+            conflict_kind = ("姓名/编码不一致" if has_name and has_code
+                             else "姓名不一致" if has_name else "编码不一致")
             shot_codes = {h: str(rec.get(s, "") or "").strip()
                           for s, h in _CODE_FIELDS if str(rec.get(s, "") or "").strip()}
+            snapshot = {c["字段"]: c["主档值"] for c in conflicts}
             return {"action": "CONFLICT", "conflicts": conflicts,
-                    "code_snapshot": {c["字段"]: c["主档值"] for c in conflicts},
+                    "conflict_kind": conflict_kind,
+                    "conflict_snapshot": snapshot,
+                    "code_snapshot": snapshot,  # 兼容旧 state/调用方
                     "shot_codes": shot_codes, "person_id": pid,
                     "label": name or str(person.get("员工姓名") or "").strip()}, None
         new, old = {}, {}
@@ -386,20 +418,20 @@ def tick():
         if prev.get("status") == "failed" and prev.get("fp") == fp:
             result["skipped"] += 1   # 失败且未改动 → 不重试刷日志
             continue
-        # 编码冲突暂缓（用户 2026-12-18）：截图指纹没变时，只有主档编码被人工改过
-        # 才重试；否则保持暂缓、不重复刷审计日志。
+        # 冲突暂缓（用户 2026-12-18 编码 / 2026-12-21 姓名）：截图指纹没变时，
+        # 只有主档被人工改过（姓名/编码任一）才重试；否则保持暂缓、不重复刷审计日志。
         if prev.get("status") == "conflict" and prev.get("fp") == fp:
             if roster_idx is None:
                 roster_idx = _build_index(source)
             person = roster_idx["persons"].get(prev.get("person_id"), {})
-            snapshot = prev.get("code_snapshot", {}) or {}
+            snapshot = prev.get("conflict_snapshot", {}) or prev.get("code_snapshot", {}) or {}
             unchanged = all(
                 str(person.get(h, "") or "").strip().upper() == str(v or "").strip().upper()
                 for h, v in snapshot.items())
             if unchanged:
                 result["skipped"] += 1
                 continue
-            _log(pending, "编码冲突文件主档已变更，重新处理: %s" % fn)
+            _log(pending, "冲突文件主档已变更，重新处理: %s" % fn)
         rec, err, engine = _recognize(os.path.join(pending, fn))
         if err:
             _log(pending, "识别失败 %s: %s" % (fn, err))
@@ -425,21 +457,24 @@ def tick():
             result["failed"] += 1
             continue
         if change.get("action") == "CONFLICT":
-            # 编码与主档不一致：整条暂不录入，留原地，前端显示冲突；主档改后自动重试
+            # 姓名/编码与主档不一致：整条暂不录入，留原地，前端显示冲突；主档改后自动重试
             conflicts = change["conflicts"]
-            reason = "编码不一致（暂不录入，改主档后自动重试）：" + "；".join(
+            kind = change.get("conflict_kind", "编码不一致")
+            reason = kind + "（暂不录入，请人工核对主档后自动重试）：" + "；".join(
                 "%s 截图=%s 主档=%s" % (c["字段"], c["截图值"], c["主档值"])
                 for c in conflicts)
-            _log(pending, "编码冲突，暂缓 %s: %s" % (fn, reason))
+            _log(pending, "%s，暂缓 %s: %s" % (kind, fn, reason))
             state[fn] = {"status": "conflict", "fp": fp, "error": reason,
                          "person_id": change["person_id"],
+                         "conflict_snapshot": change["conflict_snapshot"],
                          "code_snapshot": change["code_snapshot"],
+                         "conflict_kind": kind,
                          "shot_codes": change["shot_codes"],
                          "label": change["label"],
                          "time": datetime.datetime.now().isoformat()}
             audit_records.append({"name": change["label"],
                                   "phone": (rec.get("手机号") or "").strip(),
-                                  "action": "CONFLICT", "result": "失败", "field": "编码不一致",
+                                  "action": "CONFLICT", "result": "失败", "field": kind,
                                   "fail_reason": reason, "voucher": fn,
                                   "engine": engine})
             result["failed"] += 1
