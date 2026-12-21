@@ -37,7 +37,7 @@ from services.masking import (
     mask_phone,
     mask_replace,
 )
-from services.summary_builder import build_summary, _to_num  # noqa: F401  _to_num 同名
+from services.summary_builder import build_summary, _to_num
 from services.excel_style import apply_fills, count_fills, read_fill_map
 from services.fast_excel import (
     HAS_XLSXWRITER,
@@ -149,20 +149,6 @@ def _split_buckets(df, col):
     multi = s.map(_is_multi_value)
     dirty = blank | multi
     return df[col].astype(object).where(~dirty, UNCATEGORIZED), int(dirty.sum())
-
-
-def _to_num(s: pd.Series) -> pd.Series:
-    """把 '￥1,200.50元' 之类的文本安全转成数值，转不了的变 NaN。"""
-    cleaned = (
-        s.astype(str)
-        .str.replace(",", "", regex=False)
-        .str.replace("，", "", regex=False)
-        .str.replace("¥", "", regex=False)
-        .str.replace("￥", "", regex=False)
-        .str.replace("元", "", regex=False)
-        .str.strip()
-    )
-    return pd.to_numeric(cleaned, errors="coerce")
 
 
 _ID_WORDS = re.compile(r"手机|电话|身份证|证件|编号|编码|单号|流水|卡号|账号|税号|工号|学号|邮编|号码|号|码")

@@ -63,8 +63,12 @@ def build_detail(row: dict) -> dict:
     }
 
 
-def build_summary(details: list) -> list:
-    """按健康顾问汇总，末行合计。返回 list[dict]（4 列）。"""
+def build_delivery_summary(details: list) -> list:
+    """按健康顾问汇总交付文件，末行合计。返回 list[dict]（4 列）。
+
+    与 services/summary_builder.py::build_summary（配置驱动的 pandas 聚合）是
+    两个不同函数：本函数只处理交付明细 list[dict]，固定 4 列，故独立命名。
+    """
     acc = defaultdict(lambda: {"订单数": 0, "积分数": 0.0, "金额": 0.0})
     for d in details:
         adv = str(d.get("健康顾问") or "").strip() or "(空)"
@@ -124,5 +128,5 @@ def build_deliverables(rows: list, suffix: str = "") -> "OrderedDict[str, dict]"
     out = OrderedDict()
     for mk in sorted(groups):
         details = sorted(groups[mk], key=detail_sort_key)
-        out[mk] = {"明细": details, "汇总": build_summary(details)}
+        out[mk] = {"明细": details, "汇总": build_delivery_summary(details)}
     return out

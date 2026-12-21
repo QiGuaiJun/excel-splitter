@@ -4,7 +4,7 @@ import pytest
 
 from services.delivery import (
     NO_MARKET, DETAIL_COLS, SUMMARY_COLS,
-    trim_amount, group_market, build_detail, build_summary, build_deliverables,
+    trim_amount, group_market, build_detail, build_delivery_summary, build_deliverables,
 )
 
 
@@ -64,7 +64,7 @@ class TestBuildSummary:
             build_detail(_row(健康顾问="倪小妹", 订单号="E2")),
             build_detail(_row(健康顾问="刘亭亭", 人员编码="", 订单号="E3")),
         ]
-        s = build_summary(details)
+        s = build_delivery_summary(details)
         assert s[0]["健康顾问"] == "倪小妹"
         assert s[0]["订单数"] == "2"
         assert s[0]["抵用积分数合计"] == "40"

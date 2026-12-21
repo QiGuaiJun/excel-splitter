@@ -220,7 +220,10 @@ def check_duplicate_definition(root, func_name):
 
 
 # 关键函数：一旦有第二份实现，几乎必然漂移
-CRITICAL_FUNCS = ("_source_path", "_latest_hr_table", "pick_latest", "trim_amount")
+# 2026-12-21 认知审计 A4：新增 _to_num（汇总数值转换，曾与 api/distribute.py 逐字重复）。
+# 注意 mask_phone 刻意不在此列：三处实现行为各异（None/非11位口径不同），
+# 属有意为之的语义差异，强行统一会改变导出结果；各自测试已守护其口径。
+CRITICAL_FUNCS = ("_source_path", "_latest_hr_table", "pick_latest", "trim_amount", "_to_num")
 
 
 # ---------------------------------------------------------------------------
