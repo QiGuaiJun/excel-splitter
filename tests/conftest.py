@@ -3,7 +3,7 @@
 
 约定：
 - unit 测试：纯函数，不需要任何外部依赖。
-- db 标记：需要 MySQL（config/database.json 中描述的端口 3307 实例）。
+- db 标记：需要 MySQL（api/paths_config.py 的 MW_* 配置，默认 3306/memberworkbench）。
 - integration 标记：依赖文件系统 / Flask test_client，可能需要也可能不需要 DB。
 
 设计原则：单元测试不应因为 DB 不可用而失败；DB 不可用时，db/integration 用例 skip。
