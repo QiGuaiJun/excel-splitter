@@ -367,132 +367,112 @@ def _run_governance():
     return False, "治理失败: " + msg
 
 
-def tick():
-    """单轮扫描处理。返回本轮结果 dict。"""
-    pending, done, source = paths()
-    result = {"scanned": 0, "written": 0, "moved": 0, "failed": 0, "skipped": 0}
-    if not os.path.isdir(pending):
-        return result
-    os.makedirs(done, exist_ok=True)
-    state = load_state(pending)
-    files = [f for f in sorted(os.listdir(pending))
-             if os.path.splitext(f)[1].lower() in IMG_EXT and not f.startswith("~$")]
-    result["scanned"] = len(files)
-    if not files:
-        return result
+def _finish_written_files(pending, done, written_pending, state, result):
+    """已写库未治理的文件：补治理→移动，不重复写库（原 tick 第一段）。"""
+    ok, msg = _run_governance()
+    _log(pending, "补治理（%d 张已写库）: %s" % (len(written_pending), msg))
+    if ok:
+        for fn in written_pending:
+            rec = state[fn].get("rec", {})
+            label = state[fn].get("label") or rec.get("姓名") or "未知"
+            base = "%s-%s-%s-成功%s" % (
+                datetime.date.today().isoformat(), label, _dept_label(rec),
+                os.path.splitext(fn)[1])
+            dest = _unique_dest(done, base)
+            try:
+                shutil.move(os.path.join(pending, fn), dest)
+                result["moved"] += 1
+                state.pop(fn, None)
+            except Exception as e:
+                _log(pending, "移动失败 %s: %s" % (fn, e))
+    else:
+        for fn in written_pending:
+            state[fn]["error"] = msg
+        result["failed"] += len(written_pending)
+    save_state(pending, state)
 
-    # 已写库但治理未完成的文件：先只补治理，避免重复写库
-    written_pending = [f for f in files if state.get(f, {}).get("phase") == "written"]
-    if written_pending:
-        ok, msg = _run_governance()
-        _log(pending, "补治理（%d 张已写库）: %s" % (len(written_pending), msg))
-        if ok:
-            for fn in written_pending:
-                rec = state[fn].get("rec", {})
-                label = state[fn].get("label") or rec.get("姓名") or "未知"
-                base = "%s-%s-%s-成功%s" % (
-                    datetime.date.today().isoformat(), label, _dept_label(rec),
-                    os.path.splitext(fn)[1])
-                dest = _unique_dest(done, base)
-                try:
-                    shutil.move(os.path.join(pending, fn), dest)
-                    result["moved"] += 1
-                    state.pop(fn, None)
-                except Exception as e:
-                    _log(pending, "移动失败 %s: %s" % (fn, e))
-        else:
-            for fn in written_pending:
-                state[fn]["error"] = msg
-            result["failed"] += len(written_pending)
-        save_state(pending, state)
-        return result
 
-    # 新文件：识别 + 去重
-    plans = []   # (fn, fp, rec, change, label)
-    audit_records = []  # 统一变更追踪（成功+失败都记）
-    roster_idx = None  # 批内只构建一次花名册索引，避免每张截图重复解析整本 xlsx
-    for fn in files:
-        fp = _fingerprint(os.path.join(pending, fn))
-        prev = state.get(fn, {})
-        if prev.get("status") == "failed" and prev.get("fp") == fp:
-            result["skipped"] += 1   # 失败且未改动 → 不重试刷日志
-            continue
-        # 冲突暂缓（用户 2026-12-18 编码 / 2026-12-21 姓名）：截图指纹没变时，
-        # 只有主档被人工改过（姓名/编码任一）才重试；否则保持暂缓、不重复刷审计日志。
-        if prev.get("status") == "conflict" and prev.get("fp") == fp:
-            if roster_idx is None:
-                roster_idx = _build_index(source)
-            person = roster_idx["persons"].get(prev.get("person_id"), {})
-            snapshot = prev.get("conflict_snapshot", {}) or prev.get("code_snapshot", {}) or {}
-            unchanged = all(
-                str(person.get(h, "") or "").strip().upper() == str(v or "").strip().upper()
-                for h, v in snapshot.items())
-            if unchanged:
-                result["skipped"] += 1
-                continue
-            _log(pending, "冲突文件主档已变更，重新处理: %s" % fn)
-        rec, err, engine = _recognize(os.path.join(pending, fn))
-        if err:
-            _log(pending, "识别失败 %s: %s" % (fn, err))
-            state[fn] = {"status": "failed", "fp": fp, "error": err,
-                         "time": datetime.datetime.now().isoformat()}
-            audit_records.append({"name": "", "phone": "", "action": "",
-                                  "result": "失败", "fail_reason": "识别失败: " + err,
-                                  "voucher": fn, "engine": engine})
-            result["failed"] += 1
-            continue
+def _plan_one_file(fn, state, source, pending, result, audit_records, roster_idx):
+    """单文件：识别→去重→冲突判定→产出 plan。返回 (plan, roster_idx) 或 None。"""
+    fp = _fingerprint(os.path.join(pending, fn))
+    prev = state.get(fn, {})
+    if prev.get("status") == "failed" and prev.get("fp") == fp:
+        result["skipped"] += 1   # 失败且未改动 → 不重试刷日志
+        return None
+    # 冲突暂缓：截图指纹没变时，只有主档被人工改过才重试；否则跳过不刷日志。
+    if prev.get("status") == "conflict" and prev.get("fp") == fp:
         if roster_idx is None:
             roster_idx = _build_index(source)
-        change, err = build_change(rec, roster_idx)
-        if err:
-            _log(pending, "去重失败 %s: %s" % (fn, err))
-            state[fn] = {"status": "failed", "fp": fp, "error": err,
-                         "time": datetime.datetime.now().isoformat()}
-            audit_records.append({"name": (rec.get("姓名") or "").strip(),
-                                  "phone": (rec.get("手机号") or "").strip(),
-                                  "action": "", "result": "失败",
-                                  "fail_reason": "去重失败: " + err, "voucher": fn,
-                                  "engine": engine})
-            result["failed"] += 1
-            continue
-        if change.get("action") == "CONFLICT":
-            # 姓名/编码与主档不一致：整条暂不录入，留原地，前端显示冲突；主档改后自动重试
-            conflicts = change["conflicts"]
-            kind = change.get("conflict_kind", "编码不一致")
-            reason = kind + "（暂不录入，请人工核对主档后自动重试）：" + "；".join(
-                "%s 截图=%s 主档=%s" % (c["字段"], c["截图值"], c["主档值"])
-                for c in conflicts)
-            _log(pending, "%s，暂缓 %s: %s" % (kind, fn, reason))
-            state[fn] = {"status": "conflict", "fp": fp, "error": reason,
-                         "person_id": change["person_id"],
-                         "conflict_snapshot": change["conflict_snapshot"],
-                         "code_snapshot": change["code_snapshot"],
-                         "conflict_kind": kind,
-                         "shot_codes": change["shot_codes"],
-                         "label": change["label"],
-                         "time": datetime.datetime.now().isoformat()}
-            audit_records.append({"name": change["label"],
-                                  "phone": (rec.get("手机号") or "").strip(),
-                                  "action": "CONFLICT", "result": "失败", "field": kind,
-                                  "fail_reason": reason, "voucher": fn,
-                                  "engine": engine})
-            result["failed"] += 1
-            continue
-        plans.append((fn, fp, rec, change))
-        # engine 随计划走，写库阶段的审计记录也带上
-        rec["_engine"] = engine
-        state[fn] = {"status": "planning", "fp": fp, "label": change["label"],
-                     "rec": {k: rec.get(k, "") for k in ("姓名", "部门", "市场")},
+        person = roster_idx["persons"].get(prev.get("person_id"), {})
+        snapshot = prev.get("conflict_snapshot", {}) or prev.get("code_snapshot", {}) or {}
+        unchanged = all(
+            str(person.get(h, "") or "").strip().upper() == str(v or "").strip().upper()
+            for h, v in snapshot.items())
+        if unchanged:
+            result["skipped"] += 1
+            return None
+        _log(pending, "冲突文件主档已变更，重新处理: %s" % fn)
+    rec, err, engine = _recognize(os.path.join(pending, fn))
+    if err:
+        _log(pending, "识别失败 %s: %s" % (fn, err))
+        state[fn] = {"status": "failed", "fp": fp, "error": err,
                      "time": datetime.datetime.now().isoformat()}
+        audit_records.append({"name": "", "phone": "", "action": "",
+                              "result": "失败", "fail_reason": "识别失败: " + err,
+                              "voucher": fn, "engine": engine})
+        result["failed"] += 1
+        return None
+    if roster_idx is None:
+        roster_idx = _build_index(source)
+    change, err = build_change(rec, roster_idx)
+    if err:
+        _log(pending, "去重失败 %s: %s" % (fn, err))
+        state[fn] = {"status": "failed", "fp": fp, "error": err,
+                     "time": datetime.datetime.now().isoformat()}
+        audit_records.append({"name": (rec.get("姓名") or "").strip(),
+                              "phone": (rec.get("手机号") or "").strip(),
+                              "action": "", "result": "失败",
+                              "fail_reason": "去重失败: " + err, "voucher": fn,
+                              "engine": engine})
+        result["failed"] += 1
+        return None
+    if change.get("action") == "CONFLICT":
+        conflict_plan = _record_conflict(fn, fp, rec, change, engine, state, pending,
+                                         result, audit_records)
+        return None
+    rec["_engine"] = engine
+    state[fn] = {"status": "planning", "fp": fp, "label": change["label"],
+                 "rec": {k: rec.get(k, "") for k in ("姓名", "部门", "市场")},
+                 "time": datetime.datetime.now().isoformat()}
+    return (fn, fp, rec, change), roster_idx
 
-    if not plans:
-        # 有失败（识别/去重）也要留痕
-        if audit_records:
-            _audit_quick_records(audit_records, voucher_note="识别/去重阶段")
-        save_state(pending, state)
-        return result
 
-    # 批量写库（一次写入、一次备份）
+def _record_conflict(fn, fp, rec, change, engine, state, pending, result, audit_records):
+    """姓名/编码冲突：整条暂缓，记 conflict 状态+快照+审计，留原地。"""
+    conflicts = change["conflicts"]
+    kind = change.get("conflict_kind", "编码不一致")
+    reason = kind + "（暂不录入，请人工核对主档后自动重试）：" + "；".join(
+        "%s 截图=%s 主档=%s" % (c["字段"], c["截图值"], c["主档值"])
+        for c in conflicts)
+    _log(pending, "%s，暂缓 %s: %s" % (kind, fn, reason))
+    state[fn] = {"status": "conflict", "fp": fp, "error": reason,
+                 "person_id": change["person_id"],
+                 "conflict_snapshot": change["conflict_snapshot"],
+                 "code_snapshot": change["code_snapshot"],
+                 "conflict_kind": kind,
+                 "shot_codes": change["shot_codes"],
+                 "label": change["label"],
+                 "time": datetime.datetime.now().isoformat()}
+    audit_records.append({"name": change["label"],
+                          "phone": (rec.get("手机号") or "").strip(),
+                          "action": "CONFLICT", "result": "失败", "field": kind,
+                          "fail_reason": reason, "voucher": fn,
+                          "engine": engine})
+    result["failed"] += 1
+
+
+def _commit_plans(plans, state, pending, source, result, audit_records):
+    """批量写库 + 标记 written 相位。返回 False 表示写库失败（调用方应结束本轮）。"""
     from services import quick_write
     changes = [p[3] for p in plans if not p[3].get("identical")]
     if changes:
@@ -511,28 +491,29 @@ def tick():
                 result["failed"] += 1
             _audit_quick_records(audit_records, voucher_note=r["backup_path"])
             save_state(pending, state)
-            return result
+            return False
         result["written"] = len(changes)
         _log(pending, "写库成功 %d 条（备份 %s）" % (len(changes), r["backup_path"]))
-        # 成功的每条 + 无变化跳过的每条都记明细
         for fn, fp, rec, change in plans:
             audit_records.append({
                 "name": change.get("label") or (rec.get("姓名") or "").strip(),
                 "phone": (rec.get("手机号") or "").strip(),
                 "action": change.get("action", ""),
                 "new": change.get("new", {}), "old": change.get("old", {}),
-                "result": "成功" if change.get("identical") else "成功",
+                "result": "成功",
                 "voucher": fn,
                 "engine": rec.get("_engine", ""),
             })
-
     # 标记 written 相位（下次 tick 若治理失败从这里续，不重复写库）
     for fn, fp, rec, change in plans:
         state[fn]["phase"] = "written"
         state[fn]["status"] = "written"
     save_state(pending, state)
+    return True
 
-    # 批量治理一次
+
+def _finalize_plans(plans, state, pending, done, result, audit_records):
+    """批量治理 + 改名移动 + 审计留痕。"""
     ok, msg = _run_governance()
     _log(pending, "治理: %s" % msg)
     if not ok:
@@ -546,11 +527,9 @@ def tick():
         result["failed"] += len(plans)
         _audit_quick_records(audit_records, voucher_note="治理失败")
         save_state(pending, state)
-        return result
-    # 全流程成功：一次性写全部明细（含识别/去重阶段的失败、成功记录）
+        return
+    # 全流程成功：一次性写全部明细
     _audit_quick_records(audit_records, voucher_note="自动录入完成")
-
-    # 改名移动到『已完成』
     for fn, fp, rec, change in plans:
         label = change["label"] or "未知"
         base = "%s-%s-%s-成功%s" % (
@@ -566,6 +545,52 @@ def tick():
             _log(pending, "移动失败 %s: %s" % (fn, e))
             state[fn]["error"] = "移动失败: %s" % e
     save_state(pending, state)
+
+
+def tick():
+    """单轮扫描处理（编排器）。返回本轮结果 dict。
+
+    认知审计 A1：原为 200 行 God function，现拆为 4 个阶段函数 + 编排。
+    各阶段函数只做自己那一段，行为与原实现逐行一致；状态机相位仍由 state 承载。
+    """
+    pending, done, source = paths()
+    result = {"scanned": 0, "written": 0, "moved": 0, "failed": 0, "skipped": 0}
+    if not os.path.isdir(pending):
+        return result
+    os.makedirs(done, exist_ok=True)
+    state = load_state(pending)
+    files = [f for f in sorted(os.listdir(pending))
+             if os.path.splitext(f)[1].lower() in IMG_EXT and not f.startswith("~$")]
+    result["scanned"] = len(files)
+    if not files:
+        return result
+
+    # 已写库但治理未完成的文件：先只补治理，避免重复写库
+    written_pending = [f for f in files if state.get(f, {}).get("phase") == "written"]
+    if written_pending:
+        _finish_written_files(pending, done, written_pending, state, result)
+        return result
+
+    # 新文件：识别 + 去重（每个文件一个 plan 或 None）
+    plans, audit_records = [], []
+    roster_idx = None  # 批内只构建一次花名册索引
+    for fn in files:
+        plan = _plan_one_file(fn, state, source, pending, result, audit_records, roster_idx)
+        if plan is not None:
+            plans.append(plan[0])
+            roster_idx = plan[1]  # 索引可能在本文件中首次构建，带回来复用
+
+    if not plans:
+        # 有失败（识别/去重）也要留痕
+        if audit_records:
+            _audit_quick_records(audit_records, voucher_note="识别/去重阶段")
+        save_state(pending, state)
+        return result
+
+    # 批量写库 → 治理 → 移动
+    if not _commit_plans(plans, state, pending, source, result, audit_records):
+        return result
+    _finalize_plans(plans, state, pending, done, result, audit_records)
     return result
 
 
