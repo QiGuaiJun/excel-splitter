@@ -67,7 +67,7 @@ def run_governance():
 
 def mark_done():
     """把花名册/人事表待治理翻成成功。返回条数，异常 -1。"""
-    from api.quickentry import mark_governance_done
+    from services.roster_govern import mark_governance_done
     return mark_governance_done()
 
 

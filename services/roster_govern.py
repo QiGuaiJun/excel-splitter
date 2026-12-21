@@ -27,6 +27,34 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from api.paths_config import BASE_DIR, get_govern_script
+from db.memberworkbench import get_mw_connection
+
+
+def mark_governance_done():
+    """治理成功后，把花名册/人事表残留的「待治理」日志翻成「成功」。
+
+    认知审计 A5：本函数原在 api/quickentry.py，但它是纯 service 逻辑（翻 log_sync
+    状态），被 services/auto_ingest.py 与 services/roster_watch.py 反向导入，形成
+    services→api 环。下沉到本模块后，api/quickentry.py 仅做重导出兼容。
+
+    背景：data-converter 监测到源文件变更后只落「待治理」日志；治理重建主档成功后
+    需要回写状态，否则数据采集页一直显示「待重新治理」。治理是全量重建，一次成功
+    即覆盖所有待治理项。返回更新条数，异常返回 -1（不阻断入库）。
+    """
+    try:
+        conn = get_mw_connection(use_dict=False)
+        conn.autocommit(True)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE log_sync SET 状态='成功', "
+                    "错误信息='快速录入后已自动重新治理，人员主档已刷新' "
+                    "WHERE 维度类型 IN ('花名册','人事表') AND 状态='待治理'")
+                return cur.rowcount
+        finally:
+            conn.close()
+    except Exception:
+        return -1
 
 
 def trigger_governance(script_path: str | None = None,

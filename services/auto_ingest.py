@@ -356,11 +356,10 @@ def _audit_quick_records(records, voucher_note=""):
 
 def _run_governance():
     """跑一次治理（优先同进程直调，重放判断记忆）。返回 (ok, msg)。"""
-    from services.roster_govern import trigger_governance
+    from services.roster_govern import trigger_governance, mark_governance_done
     ok, msg = trigger_governance(GOVERN)
     if ok:
         try:
-            from api.quickentry import mark_governance_done
             n = mark_governance_done()
             return True, "%s；同步状态更新 %d 条" % (msg, n if n >= 0 else 0)
         except Exception:

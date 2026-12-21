@@ -26,21 +26,25 @@ from db.memberworkbench import get_mw_connection
 from services import fast_excel
 
 # 复用积分加钱购的健康值口径，避免两处常量/合并规则漂移。
-# api.analysis 只依赖 db.memberworkbench + flask，不反向依赖 services，无循环导入。
-from api.analysis import (
+# 认知审计 A5：这些符号的真实出处都在 services 层（analysis_engine / points_purchase），
+# 此前经 api.analysis 二次转发形成 services→api→services 环。改为直接从权威出处导入。
+from services.analysis_engine import (
     HEALTH_CODE_AMBIGUOUS,
     HEALTH_CUSTOMER_UNIQUE,
     HEALTH_MULTI_RECENT,
     HEALTH_RESIGNED,
     HEALTH_ROSTER_CONFLICT,
     HEALTH_SELF_UNIQUE,
+    clean_phone,
+    merge_health,
+    trim_amount,
+)
+from services.points_purchase import (
     _customer_market,
     _disambiguate_ticket_record,
     _display_market,
     _pick_roster,
     _ticket_advisor_resigned,
-    clean_phone,
-    merge_health,
 )
 
 NEW_COLS = ["健康顾问", "归属市场", "健康值"]
@@ -589,8 +593,6 @@ def export_result_xlsx(cur, batch_no, max_rows=500000):
     - 金额：去尾零（trim_amount），与 jfqjg 下载值一致。
     返回 (BytesIO, 行数)。
     """
-    from api.analysis import trim_amount
-
     header = [h for h, _ in EXPORT_COLUMNS]
     fields = ", ".join("`%s`" % f for _, f in EXPORT_COLUMNS)
     cur.execute(
@@ -645,4 +647,3 @@ def result_batch_stats(cur, batch_no):
         "not_found": n_rows - matched,
         "batch": batch_no,
     }
-

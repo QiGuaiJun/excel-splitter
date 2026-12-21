@@ -7,9 +7,9 @@ import os, subprocess, sys, tempfile
 from flask import Blueprint, jsonify, request
 
 from api.paths_config import BASE_DIR, get_govern_script
-from db.memberworkbench import get_mw_connection
 from services import image_recognizer, ollama_client, quick_extract, quick_match, quick_ocr, quick_write
 from services import srcpaths
+from services.roster_govern import mark_governance_done  # 认知审计 A5：下沉到 services，此处重导出兼容
 
 bp = Blueprint("quickentry", __name__)
 # 治理脚本与源文件路径都走唯一出处：GOVERN 由 paths_config 解析（最终指向
@@ -37,30 +37,6 @@ def _roster_rows():
 
 def build_preview(recs, idx):
     return [{"rec": r, **quick_match.match_record(r, idx)} for r in recs]
-
-
-def mark_governance_done():
-    """治理成功后，把花名册/人事表残留的「待治理」日志翻成「成功」。
-
-    背景：data-converter 监测到源文件变更后只落「待治理」日志；excel-splitter 侧
-    治理重建主档成功后，之前没人回写状态，导致数据采集页一直显示「文件已变更，
-    待重新治理」，给用户"数据没刷新"的错觉。治理是全量重建（读最新 xlsx + 人事表），
-    因此一次成功治理即覆盖所有待治理项。返回更新条数，异常返回 -1（不阻断入库）。
-    """
-    try:
-        conn = get_mw_connection(use_dict=False)
-        conn.autocommit(True)
-        try:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "UPDATE log_sync SET 状态='成功', "
-                    "错误信息='快速录入后已自动重新治理，人员主档已刷新' "
-                    "WHERE 维度类型 IN ('花名册','人事表') AND 状态='待治理'")
-                return cur.rowcount
-        finally:
-            conn.close()
-    except Exception:
-        return -1
 
 
 @bp.route("/quickentry/auto-status", methods=["GET"])
