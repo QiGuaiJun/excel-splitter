@@ -88,6 +88,7 @@ py -3 -m pytest tests/ -q
 6. `docs/superpowers/plans/2026-12-08-qwkh-analysis.md` — 理解 qwkh 业务的最好一份
 
 ### 按需读
+- [`docs/术语与隐式约定速查.md`](docs/术语与隐式约定速查.md) — 缩写黑话（qwkh/jfqjg/ods…）与 Excel 隐式约定的唯一词典，读到不懂的词先查这里
 - `AGENTS.md` — 协作规范（注意 §6 与代码现实有出入）
 - `docs/交付说明-excel-splitter-data-converter-20261212.md` — 历史坑与未闭环项（12-12 快照）
 - `docs/项目规则-花名册治理.md` — 做治理时读
