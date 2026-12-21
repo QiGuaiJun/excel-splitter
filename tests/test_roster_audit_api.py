@@ -1,6 +1,14 @@
 # -*- coding: utf-8 -*-
 """变更记录 API 测试（Flask test_client）。"""
 import pytest
+
+# 认知审计 C2：DB 不可达时在收集阶段 skip，避免新人无 MySQL 时 setup 阶段 ERROR
+from conftest import mysql_reachable_from_config
+pytestmark = pytest.mark.db
+pytest.importorskip("pymysql")
+if not mysql_reachable_from_config():
+    pytest.skip("MySQL 不可达，跳过变更记录 API 测试", allow_module_level=True)
+
 from app import app
 from db.memberworkbench import get_mw_connection
 from services import roster_audit as ra

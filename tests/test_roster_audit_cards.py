@@ -1,6 +1,14 @@
 # -*- coding: utf-8 -*-
 """卡片流 API 测试：一人+一批次=一卡、时间倒序、分页、筛选、脱敏、失败标红。"""
 import pytest
+
+# 认知审计 C2：DB 不可达时在收集阶段 skip，避免新人无 MySQL 时 setup 阶段 ERROR
+from conftest import mysql_reachable_from_config
+pytestmark = pytest.mark.db
+pytest.importorskip("pymysql")
+if not mysql_reachable_from_config():
+    pytest.skip("MySQL 不可达，跳过卡片流 API 测试", allow_module_level=True)
+
 from app import app
 from api.roster_audit import _group_cards, _mask_phone
 from db.memberworkbench import get_mw_connection

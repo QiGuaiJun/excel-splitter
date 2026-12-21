@@ -1,6 +1,16 @@
 # -*- coding: utf-8 -*-
 """变更追踪服务测试：批次/明细写入、快照对比、失败记录。用真实库（tracked 数据）。"""
 import sys
+
+import pytest
+
+# 认知审计 C2：DB 不可达时在收集阶段 skip，避免新人无 MySQL 时 setup 阶段 ERROR
+from conftest import mysql_reachable_from_config
+pytestmark = pytest.mark.db
+pytest.importorskip("pymysql")
+if not mysql_reachable_from_config():
+    pytest.skip("MySQL 不可达，跳过变更追踪服务测试", allow_module_level=True)
+
 from services import roster_audit as ra
 
 
