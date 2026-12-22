@@ -639,6 +639,164 @@ def export_excel(batch_no):
 
 
 # ---------------------------------------------------------------------------
+# 明细总表 + 交差文件（与积分加钱购「下载明细总表 / 生成交差文件」对齐，2026-12-22）
+# ---------------------------------------------------------------------------
+_QW_DETAIL_SHEET = "明细"
+_QW_SUMMARY_SHEET = "汇总"
+
+
+def fetch_batch_rows(batch_no):
+    """按批次读 ads 明细（列 = keep_columns），按写入顺序。"""
+    keep, _ = load_config()
+    cols = ", ".join(_qident(c) for c in keep)
+    conn = get_mw_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT %s FROM ads_qw_contact WHERE 批次号=%%s ORDER BY id" % cols,
+                (batch_no,))
+            return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def build_detail_csv(rows, keep):
+    """明细总表 CSV（UTF-8-SIG）：全部明细行，表头=keep_columns，不脱敏。"""
+    import csv
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(keep)
+    for r in rows:
+        writer.writerow(["" if r.get(c) is None else str(r.get(c)) for c in keep])
+    return buf.getvalue().encode("utf-8-sig")
+
+
+def export_detail_csv(batch_no):
+    """取某批次全部明细，返回 CSV 字节。"""
+    keep, _ = load_config()
+    return build_detail_csv(fetch_batch_rows(batch_no), keep)
+
+
+def build_delivery_groups(rows, keep, scfg):
+    """交差文件分组：复用 build_export_sheets → [(市场, 明细rows, 汇总records), ...]。"""
+    groups = []
+    for name, detail, summary in build_export_sheets(rows, keep, scfg):
+        records = [] if summary is None else summary.to_dict("records")
+        groups.append((name, detail, records))
+    return groups
+
+
+def _qw_safe_filename(name):
+    return re.sub(r'[\\/:*?"<>|]', "_", str(name or "").strip()) or "未命名"
+
+
+def _qw_excel_number(val):
+    if val is None:
+        return None
+    if isinstance(val, (int, float)):
+        return val
+    s = str(val).strip()
+    if not s:
+        return ""
+    try:
+        f = float(s)
+        return int(f) if f == int(f) else f
+    except (ValueError, TypeError):
+        return val
+
+
+def _qw_display_width(s):
+    s = str(s or "")
+    return sum(2 if ord(ch) > 127 else 1 for ch in s)
+
+
+def _qw_autofit(ws):
+    from openpyxl.utils import get_column_letter
+    for col in ws.columns:
+        letter = get_column_letter(col[0].column)
+        width = max((_qw_display_width(c.value) for c in col), default=4)
+        ws.column_dimensions[letter].width = min(max(width + 2, 8), 44)
+    ws.freeze_panes = "A2"
+
+
+def write_delivery_group(out_dir, market, detail, summary_records, keep, suffix):
+    """写单个市场的交差 xlsx（明细 + 汇总 两个 sheet，汇总合计行标色），返回文件名。"""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+    head_fill = PatternFill("solid", fgColor="1D1D1F")
+    head_font = Font(color="FFFFFF", bold=True, size=11)
+    thin = Side(style="thin", color="D9D9D9")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    total_fill = PatternFill("solid", fgColor="FFF3E0")
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = _QW_DETAIL_SHEET
+    ws.append(keep)
+    for c in ws[1]:
+        c.fill = head_fill
+        c.font = head_font
+        c.alignment = Alignment(horizontal="center", vertical="center")
+        c.border = border
+    for r in detail:
+        ws.append([r.get(c, "") for c in keep])
+    for row in ws.iter_rows(min_row=2):
+        for cell in row:
+            cell.border = border
+            cell.alignment = Alignment(vertical="center")
+    _qw_autofit(ws)
+
+    ws2 = wb.create_sheet(_QW_SUMMARY_SHEET)
+    ws2.sheet_properties.tabColor = "FFFF0000"
+    sum_cols = list(summary_records[0].keys()) if summary_records else ["添加人", "门店名称", "企微好友数"]
+    ws2.append(sum_cols)
+    for c in ws2[1]:
+        c.fill = head_fill
+        c.font = head_font
+        c.alignment = Alignment(horizontal="center", vertical="center")
+        c.border = border
+    num_cols = {"企微好友数"}
+    for rec in summary_records:
+        ws2.append([
+            _qw_excel_number(rec.get(c)) if c in num_cols else rec.get(c, "")
+            for c in sum_cols
+        ])
+    for row in ws2.iter_rows(min_row=2):
+        for cell in row:
+            cell.border = border
+            cell.alignment = Alignment(vertical="center")
+    if ws2.max_row >= 2:
+        for c in ws2[ws2.max_row]:
+            c.fill = total_fill
+            c.font = Font(bold=True)
+    _qw_autofit(ws2)
+
+    fname = "%s-企微客户添加明细（%s）.xlsx" % (_qw_safe_filename(market), suffix)
+    wb.save(os.path.join(out_dir, fname))
+    return fname
+
+
+def write_delivery_files(out_dir, batch_no, suffix=None):
+    """生成企微客户添加交差文件：每个归属市场一个 xlsx，写入 out_dir。
+
+    与积分加钱购交差文件同结构（明细 sheet + 汇总 sheet、红色汇总页签、合计行标色）。
+    返回 (files, total_rows)。
+    """
+    keep, scfg = load_config()
+    rows = fetch_batch_rows(batch_no)
+    if not rows:
+        return [], 0
+    suffix = (suffix or "").strip() or datetime.now().strftime("%m%d")
+    files, total = [], 0
+    for market, detail, summary_records in build_delivery_groups(rows, keep, scfg):
+        fname = write_delivery_group(out_dir, market, detail, summary_records, keep, suffix)
+        files.append({"市场": market, "行数": len(detail), "文件名": fname})
+        total += len(detail)
+    return files, total
+
+
+# ---------------------------------------------------------------------------
 # 待处理自动闭环（data-converter 检测变更 → log_sync 待处理 → 本模块 tick 自动跑批）
 # ---------------------------------------------------------------------------
 QW_STATE_FILE = os.path.join(BASE_DIR, "data", "qwkh_watch_state.json")

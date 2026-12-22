@@ -609,7 +609,8 @@
         <h3>💬 企微客户添加 · 处理结果</h3>
         <span class="qw-batch">批次 ${esc(Q.batch)} · 共 ${Q.total} 条</span>
         <span class="spacer"></span>
-        <a class="btn btn-ghost" href="/api/qwkh/download?batch=${encodeURIComponent(Q.batch)}">⬇ 导出 Excel（明细+汇总）</a>
+        <a class="btn btn-ghost" href="/api/qwkh/download-detail?batch=${encodeURIComponent(Q.batch)}">⬇ 下载明细总表</a>
+        <button class="btn btn-primary" onclick="QW_generateDelivery()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>生成交差文件</button>
         <button class="btn btn-ghost" onclick="QW_loadLatest()">载入最近批次</button>
         <button class="btn btn-ghost" onclick="QW_close()">关闭</button>
       </div>
@@ -641,6 +642,37 @@
     </div>`;
     wrap.innerHTML = html;
   }
+
+  /* ---------- 生成交差文件（按归属市场拆分 xlsx，与积分加钱购一致） ---------- */
+  window.QW_generateDelivery = async function(){
+    if(!Q.batch){ toast("请先运行处理，再生成交差文件", "err"); return; }
+    toast("正在打开文件夹选择窗口…");
+    let outDir = "";
+    try{
+      const r = await fetch("/api/delivery/browse_folder", {method:"POST"});
+      const j = await r.json();
+      if(j.ok && j.path){ outDir = j.path; }
+      else if(j.msg && !j.msg.includes("取消")){
+        const typed = prompt("无法弹出选择窗口，请粘贴输出文件夹的完整路径：", "");
+        if(typed) outDir = typed.trim();
+      } else {
+        toast("已取消选择"); return;
+      }
+    }catch(e){ console.error(e); toast("选择文件夹失败", "err"); return; }
+    if(!outDir) return;
+
+    toast("正在生成交差文件，请稍候…");
+    try{
+      const r = await fetch("/api/qwkh/generate-delivery", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({batch:Q.batch, output_dir:outDir})
+      });
+      const j = await r.json();
+      if(!j.ok){ toast(j.msg||"生成失败", "err"); return; }
+      const d = j.data||{};
+      toast(`已生成 ${d["总文件数"]} 份文件 / ${d["总记录数"]} 条 → ${outDir}`, "ok");
+    }catch(e){ console.error(e); toast("生成失败："+e.message, "err"); }
+  };
 
   let kwTimer = null;
   window.QW_onKw = function(v){

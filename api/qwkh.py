@@ -3,6 +3,8 @@
 
 前端「分析清单」里 qwkh 任务卡走这里的接口，不走 analysis/run。
 """
+import io
+import os
 from datetime import datetime
 
 from flask import Blueprint, jsonify, request, send_file
@@ -66,6 +68,40 @@ def download():
     buf = qwkh.export_excel(batch)
     return send_file(buf, as_attachment=True, download_name="企微客户添加-%s.xlsx" % batch,
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@bp.route("/qwkh/download-detail", methods=["GET"])
+def download_detail():
+    """下载明细总表（CSV，UTF-8-SIG）：全部明细行，与积分加钱购「下载明细总表」同口径。"""
+    batch = (request.args.get("batch") or "").strip()
+    if not batch:
+        return jsonify(ok=False, msg="缺少 batch"), 400
+    data = qwkh.export_detail_csv(batch)
+    return send_file(
+        io.BytesIO(data), mimetype="text/csv", as_attachment=True,
+        download_name="qwkh_%s_明细.csv" % batch)
+
+
+@bp.route("/qwkh/generate-delivery", methods=["POST"])
+def generate_delivery():
+    """生成交差文件：每个归属市场一个 xlsx（明细+汇总）写入指定文件夹。"""
+    cfg = request.get_json(force=True, silent=True) or {}
+    batch = str(cfg.get("batch") or "").strip()
+    out_dir = str(cfg.get("output_dir") or "").strip()
+    if not batch:
+        return jsonify(ok=False, msg="缺少 batch"), 400
+    if not out_dir or not os.path.isdir(out_dir):
+        return jsonify(ok=False, msg="请选择有效的输出文件夹"), 400
+    try:
+        files, total = qwkh.write_delivery_files(out_dir, batch, cfg.get("suffix"))
+    except Exception as e:
+        return jsonify(ok=False, msg="生成交差文件失败：%s" % e), 500
+    if not files:
+        return jsonify(ok=False, msg="该批次没有明细记录，请先运行处理"), 404
+    return jsonify(ok=True, data={
+        "文件": files, "总文件数": len(files), "总记录数": total,
+        "输出文件夹": out_dir,
+    }, msg="生成完成")
 
 
 @bp.route("/qwkh/config", methods=["GET"])
