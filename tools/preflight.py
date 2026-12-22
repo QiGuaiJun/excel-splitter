@@ -349,8 +349,49 @@ def check_single_instance(listeners, ports=None):
             % (len(hit_ports), hit_ports, pids)]
 
 
+def is_workbench_command(cmdline):
+    """进程命令行是否是本工作台（python ... app.py）。"""
+    s = (cmdline or "").replace("\\", "/").lower()
+    return "app.py" in s and "python" in s
+
+
+def filter_workbench_listeners(listeners, cmdlines):
+    """只保留真正的工作台监听：端口落在扫描区间不代表就是本工作台。
+
+    cmdlines: {pid: 命令行}。真实案例（2026-12-22）：18787 上跑着无关的 node 服务，
+    旧实现只看端口，把工作台误判成「2 份实例在跑」。
+    """
+    out = {}
+    for port, pid in listeners.items():
+        if is_workbench_command(cmdlines.get(pid, "")):
+            out[port] = pid
+    return out
+
+
+def _pid_command_lines(pids):
+    """批量取 pid → 命令行。失败返回 {}（宁可漏报实例，不阻塞体检）。"""
+    if not pids:
+        return {}
+    try:
+        import subprocess
+        cond = " -or ".join("$_.ProcessId -eq %d" % int(p) for p in sorted(set(pids)))
+        ps = ("Get-CimInstance Win32_Process | Where-Object { %s } | "
+              "Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress" % cond)
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                           capture_output=True, text=True, timeout=20)
+        raw = (r.stdout or "").strip()
+        if not raw:
+            return {}
+        data = json.loads(raw)
+        if isinstance(data, dict):
+            data = [data]
+        return {int(row.get("ProcessId") or 0): (row.get("CommandLine") or "") for row in data}
+    except Exception:
+        return {}
+
+
 def get_listeners(ports=None):
-    """读取本机监听端口 → {port: pid}。失败返回 {}（不阻塞体检）。
+    """读取本机监听端口 → {port: pid}（只算本工作台进程）。失败返回 {}（不阻塞体检）。
 
     ports 默认同 check_single_instance：18765..18794（app.py 的完整端口扫描范围）。
     """
@@ -375,7 +416,7 @@ def get_listeners(ports=None):
                 out[port] = int(row.get("OwningProcess") or 0)
     except Exception:
         return {}
-    return out
+    return filter_workbench_listeners(out, _pid_command_lines(out.values()))
 
 
 # ---------------------------------------------------------------------------

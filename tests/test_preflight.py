@@ -239,6 +239,30 @@ def test_c6_default_covers_full_port_scan_range():
     assert len(preflight.check_single_instance({18765: 1, 18794: 2})) == 1
 
 
+def test_c6_ignores_non_workbench_listener_in_port_range():
+    """端口落在 18765..18794 但不是本工作台（如 node 服务）→ 不能算第二份实例。"""
+    listeners = {18765: 111, 18787: 222}
+    cmdlines = {
+        111: r'"C:\Python312\python.exe" app.py',
+        222: r'D:\soft\NodeJS\node.exe billion-context\dist\index.js start --port 18787',
+    }
+    filtered = preflight.filter_workbench_listeners(listeners, cmdlines)
+    assert filtered == {18765: 111}
+    hits = preflight.check_single_instance(filtered)
+    assert hits == []
+
+
+def test_c6_still_flags_two_real_workbench_processes():
+    listeners = {18765: 111, 18787: 222}
+    cmdlines = {
+        111: r'C:\Python312\python.exe app.py',
+        222: r'C:\Python312\python.exe app.py',
+    }
+    filtered = preflight.filter_workbench_listeners(listeners, cmdlines)
+    assert filtered == listeners
+    assert len(preflight.check_single_instance(filtered)) == 1
+
+
 # ---------------------------------------------------------------------------
 # 汇总：run_all 要有结构化输出，且能按严重级别失败
 # ---------------------------------------------------------------------------
