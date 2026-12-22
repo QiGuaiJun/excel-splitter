@@ -200,3 +200,55 @@ def test_module_imports():
     """保证服务层可被 import（防止语法/依赖错误漏检）。"""
     assert callable(qwkh.run_batch)
     assert callable(qwkh.export_excel)
+
+
+def test_read_source_keeps_rows_with_blank_customer_name(tmp_path):
+    """客户名称为空但其它列有值的行不能丢（2026-12-22：7658 行只读到 7652）。"""
+    import openpyxl
+    p = tmp_path / "企业微信客户添加记录2026-12-22.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "客户列表"
+    ws.append(["1.说明"])
+    ws.append(["2.说明"])
+    ws.append(["3.说明"])
+    ws.append(["客户名称", "描述", "添加人", "添加人账号", "添加人所属部门", "添加时间", "来源"])
+    ws.append(["张三", "", "小森", "XiaoSen", "某部门", "2026/12/21 20:00", "扫一扫"])
+    ws.append(["", "", "小森", "XiaoSen", "某部门", "2026/12/21 19:00", "管理员分配"])
+    ws.append(["   ", "", "小森", "XiaoSen", "某部门", "2026/12/21 18:00", "管理员分配"])
+    ws.append(["", "", "", "", "", "", ""])  # 整行全空：跳过
+    ws.append(["李四", "", "小森", "XiaoSen", "某部门", "2026/12/21 17:00", "扫一扫"])
+    wb.save(p)
+
+    rows = qwkh.read_source(str(p))
+    assert len(rows) == 4
+    assert [r["添加时间"] for r in rows] == [
+        "2026/12/21 20:00", "2026/12/21 19:00", "2026/12/21 18:00", "2026/12/21 17:00"]
+    assert rows[1]["客户名称"] == ""
+    assert rows[1]["添加人"] == "小森"
+
+
+def test_read_source_keeps_rows_with_blank_customer_name(tmp_path):
+    """客户名称为空但其它列有值的行不能丢（2026-12-22：7658 行只读到 7652）。"""
+    import openpyxl
+    p = tmp_path / "企业微信客户添加记录2026-12-22.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "客户列表"
+    ws.append(["1.说明"])
+    ws.append(["2.说明"])
+    ws.append(["3.说明"])
+    ws.append(["客户名称", "描述", "添加人", "添加人账号", "添加人所属部门", "添加时间", "来源"])
+    ws.append(["张三", "", "小森", "XiaoSen", "某部门", "2026/12/21 20:00", "扫一扫"])
+    ws.append(["", "", "小森", "XiaoSen", "某部门", "2026/12/21 19:00", "管理员分配"])
+    ws.append(["   ", "", "小森", "XiaoSen", "某部门", "2026/12/21 18:00", "管理员分配"])
+    ws.append(["", "", "", "", "", "", ""])  # 整行全空：跳过
+    ws.append(["李四", "", "小森", "XiaoSen", "某部门", "2026/12/21 17:00", "扫一扫"])
+    wb.save(p)
+
+    rows = qwkh.read_source(str(p))
+    assert len(rows) == 4
+    assert [r["添加时间"] for r in rows] == [
+        "2026/12/21 20:00", "2026/12/21 19:00", "2026/12/21 18:00", "2026/12/21 17:00"]
+    assert rows[1]["客户名称"] == ""
+    assert rows[1]["添加人"] == "小森"

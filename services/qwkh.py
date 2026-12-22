@@ -91,24 +91,25 @@ def pick_latest(src_dir=SRC_DIR):
 
 
 def read_source(path):
-    """读源文件「客户列表」sheet，返回原始行的 dict 列表（键=中文表头）。"""
+    """读源文件「客户列表」sheet，返回原始行的 dict 列表（键=中文表头）。
+
+    跳过「整行全空」的行。不能只按首列（客户名称）判空：客户名称为空但添加人/时间等
+    其它列有值的行是真实记录（如管理员分配的客户）——2026-12-22 实测源文件 7658 行，
+    按首列过滤只剩 7652 行，丢了 6 条。
+    """
     rows = read_rows_fast(path, SHEET, min_row=DATA_START)
     result = []
     ncols = len(RAW_COLUMNS)
     for r in rows:
-        if not r or not r[0]:
+        if not r:
             continue
-        rlen = len(r)
-        if rlen >= ncols:
-            result.append({
-                col: _cell_to_str(r[i]).strip()
-                for i, col in enumerate(RAW_COLUMNS)
-            })
-        else:
-            result.append({
-                col: (_cell_to_str(r[i]).strip() if i < rlen else "")
-                for i, col in enumerate(RAW_COLUMNS)
-            })
+        cells = [
+            (_cell_to_str(r[i]).strip() if i < len(r) else "")
+            for i in range(ncols)
+        ]
+        if not any(cells):
+            continue
+        result.append(dict(zip(RAW_COLUMNS, cells)))
     return result
 
 
