@@ -417,6 +417,11 @@ def run_batch(operator="管理员", path=None, src_dir=SRC_DIR):
                              sum(1 for r in enriched if r["匹配状态"] == "匹配成功"),
                              sum(1 for r in enriched if r["匹配状态"] == NOT_FOUND),
                              operator))
+            # 覆盖式入库（用户 2026-12-22 明确：企微数据录入是「覆盖」不是「追加」）：
+            # 每份源文件都是全量快照，ods/dwd/ads 三表只保留本次最新批次，
+            # 历史批次全部清掉（以前按批次累积，4 个批次叠成 38280 行，重复 5 倍）。
+            for t in ("ods_qw_contact", "dwd_qw_contact", "ads_qw_contact"):
+                cur.execute("DELETE FROM %s WHERE 批次号<>%%s" % t, (batch_no,))
             _write_ods(cur, batch_no, enriched)
             _write_dwd(cur, batch_no, enriched)
             _write_ads(cur, batch_no, enriched, keep)
