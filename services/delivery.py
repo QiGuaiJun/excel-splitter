@@ -16,8 +16,8 @@ from __future__ import annotations
 
 from collections import OrderedDict, defaultdict
 
-from .masking import mask_phone
 from .analysis_engine import trim_amount
+from .masking import mask_phone
 
 NO_MARKET = "其他-无法归属"   # 不能含斜杠，否则做文件名时会当成子目录
 
@@ -96,7 +96,7 @@ def build_delivery_summary(details: list) -> list:
             "健康顾问": adv,
             "订单数": str(a["订单数"]),
             "抵用积分数合计": num(a["积分数"]),
-            "成交金额合计": num(a["金额"]),
+            "成交金额合计": trim_amount(a["金额"]),
         })
     tot_n = sum(a["订单数"] for a in acc.values())
     tot_p = sum(a["积分数"] for a in acc.values())
@@ -105,7 +105,7 @@ def build_delivery_summary(details: list) -> list:
         "健康顾问": "合计",
         "订单数": str(tot_n),
         "抵用积分数合计": num(tot_p),
-        "成交金额合计": num(tot_m),
+        "成交金额合计": trim_amount(tot_m),
     })
     return rows
 

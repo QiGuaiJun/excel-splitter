@@ -19,16 +19,27 @@ def _row(**kw):
 
 
 class TestTrimAmount:
-    def test_decimal(self):
-        assert trim_amount(9.90) == "9.9"
-        assert trim_amount("9.90") == "9.9"
     def test_integer(self):
         assert trim_amount(60) == "60"
         assert trim_amount("60.00") == "60"
+        assert trim_amount(0) == "0"
+
+    def test_one_decimal(self):
+        assert trim_amount(9.90) == "9.9"
+        assert trim_amount("9.90") == "9.9"
+
+    def test_two_decimal_round_half_up(self):
+        assert trim_amount(9.95) == "10"
+        assert trim_amount("9.95") == "10"
+        assert trim_amount(9.94) == "9.9"
+        assert trim_amount(12.35) == "12.4"
+
     def test_empty(self):
         # 2026-12-15 裁决第 5 项：金额统一为数值输出，空值输出 "0"
         assert trim_amount(None) == "0"
         assert trim_amount("") == "0"
+        assert trim_amount("  ") == "0"
+        assert trim_amount("abc") == "0"
 
 
 class TestGroupMarket:
@@ -102,3 +113,32 @@ class TestBuildDeliverables:
         assert keys[-1] == ("李四", "自购", "A品")
 
 
+class TestExcelNumericCells:
+    def test_delivery_excel_writes_numeric_cells(self, tmp_path):
+        import openpyxl
+        from api.delivery import _write_one
+
+        rows = [
+            _row(订单号="E1", 订单抵用积分数=20, 订单成交金额=9.95),
+            _row(订单号="E2", 订单抵用积分数=10, 订单成交金额=9.90),
+        ]
+        data = build_deliverables(rows)["上海市场"]
+        fpath, _ = _write_one(str(tmp_path), data, "上海市场", "1216")
+        wb = openpyxl.load_workbook(fpath)
+        ws_d = wb["明细"]
+        amt_col = DETAIL_COLS.index("商品实际成交金额") + 1
+        pts_col = DETAIL_COLS.index("订单抵用积分数") + 1
+        assert ws_d.cell(2, amt_col).value == 10
+        assert isinstance(ws_d.cell(2, amt_col).value, (int, float))
+        assert ws_d.cell(3, amt_col).value == 9.9
+        assert isinstance(ws_d.cell(3, amt_col).value, float)
+        assert ws_d.cell(2, pts_col).value == 20
+        assert isinstance(ws_d.cell(2, pts_col).value, int)
+
+        ws_s = wb["汇总"]
+        assert ws_s.cell(2, 2).value == 2
+        assert isinstance(ws_s.cell(2, 2).value, int)
+        assert ws_s.cell(2, 3).value == 30
+        assert isinstance(ws_s.cell(2, 3).value, (int, float))
+        assert ws_s.cell(2, 4).value == 19.9
+        assert isinstance(ws_s.cell(2, 4).value, float)

@@ -128,6 +128,7 @@ def test_c2_allows_intentional_same_name_different_behavior(tmp_path):
                return str(v)
            ''')
     assert preflight.check_duplicate_function(str(tmp_path), "trim_amount") == []
+    assert len(preflight.check_duplicate_definition(str(tmp_path), "trim_amount")) == 2
 
 
 def test_c2_catches_copy_paste_with_different_docstring(tmp_path):

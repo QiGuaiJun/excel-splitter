@@ -98,6 +98,26 @@ def _autofit(ws):
     ws.freeze_panes = "A2"
 
 
+DETAIL_NUM_COLS = {"订单抵用积分数", "商品实际成交金额"}
+SUMMARY_NUM_COLS = {"订单数", "抵用积分数合计", "成交金额合计"}
+
+
+def _to_excel_number(val):
+    """金额/积分/订单数列转为真正的 int/float 写入 Excel 数字单元格，便于公式求和。"""
+    if val is None:
+        return None
+    if isinstance(val, (int, float)):
+        return val
+    s = str(val).strip()
+    if not s:
+        return ""
+    try:
+        f = float(s)
+        return int(f) if f == int(f) else f
+    except (ValueError, TypeError):
+        return val
+
+
 def _write_one(path, data, market, suffix):
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -108,7 +128,10 @@ def _write_one(path, data, market, suffix):
         c.alignment = Alignment(horizontal="center", vertical="center")
         c.border = BORDER
     for d in data["明细"]:
-        ws.append([d[c] for c in DETAIL_COLS])
+        ws.append([
+            _to_excel_number(d[c]) if c in DETAIL_NUM_COLS else d[c]
+            for c in DETAIL_COLS
+        ])
         # 顾客购整行标黄（用户 m09607）
         if str(d.get("购买属性") or "").strip() == "顾客":
             for cell in ws[ws.max_row]:
@@ -132,7 +155,10 @@ def _write_one(path, data, market, suffix):
         c.alignment = Alignment(horizontal="center", vertical="center")
         c.border = BORDER
     for s in data["汇总"]:
-        ws2.append([s[c] for c in SUMMARY_COLS])
+        ws2.append([
+            _to_excel_number(s[c]) if c in SUMMARY_NUM_COLS else s[c]
+            for c in SUMMARY_COLS
+        ])
     for row in ws2.iter_rows(min_row=2):
         for cell in row:
             cell.border = BORDER

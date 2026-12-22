@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """分析引擎核心纯函数与健康值打分规则（从 api/analysis.py 抽离）。"""
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 
 # 产出列顺序：前 10 列固定不变，末尾追加「健康值/健康值原因」。
@@ -45,22 +46,27 @@ def mask_phone(p):
 
 
 def trim_amount(v):
-    """金额去尾零（全仓唯一实现）：9.90 -> 9.9，9.00 -> 9，9.95 -> 10，空值 -> 0。
+    """全仓统一金额格式（唯一实现）：四舍五入保留 1 位小数，整数不带小数点，空值/非法返回 "0"。
 
-    2026-12-15 裁决第 5 项：统一金额格式为「数值输出、整数不带小数点、
-    有小数保留 1 位（四舍五入后整数则写成整数）、空值输出 0」。
-    原先 delivery.py 另有一份同名不同义的实现，已删除并改引本函数。
+    示例：9.90 -> "9.9"，9.00 -> "9"，9.95 -> "10"，None/"" -> "0"。
+    2026-12-15 裁决第 5 项：金额统一为「数值输出、整数不带小数点、有小数保留 1 位
+    （四舍五入用 Decimal ROUND_HALF_UP，避免 float 9.95 这种二进制误差）、空值输出 0」。
     """
     if v is None:
         return "0"
-    try:
-        f = float(v)
-    except (TypeError, ValueError):
+    s = str(v).strip()
+    if not s:
         return "0"
-    r = round(f, 1)
-    if r == int(r):
-        return str(int(r))
-    return f"{r:.1f}"
+    try:
+        d = Decimal(s)
+        if not d.is_finite():
+            return "0"
+    except (InvalidOperation, TypeError, ValueError):
+        return "0"
+    q = d.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    if q == q.to_integral_value():
+        return str(int(q))
+    return format(q, "f")
 
 
 def clean_phone(v):
