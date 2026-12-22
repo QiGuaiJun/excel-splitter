@@ -52,6 +52,8 @@ _DEFAULT_PATHS = {
     "qwkh_dir": r"D:\工作\森宇\资源文件\会员数据导入\企业微信",
     "legacy_source_config": r"D:\ProjectDevelopment\源目录配置.json",
     "govern_script": "",
+    # data-converter-tool 仓库根目录（监测服务 51978 与它自带的 watchdog 所在处）
+    "data_converter_dir": r"D:\ProjectDevelopment\data-converter-tool",
 }
 
 
@@ -135,6 +137,19 @@ def get_qwkh_dir() -> str:
     if explicit:
         return explicit
     return srcpaths.member_source("企业微信", paths.get("legacy_source_config", ""))
+
+
+def get_data_converter_dir() -> str:
+    """data-converter-tool 仓库根目录（数据源监测服务 51978 所在处）。
+
+    显式配置优先（config/local.json paths.data_converter_dir），缺省用本机默认值。
+    只用于「监测服务挂了时把它拉起」，不参与任何数据读写。
+    """
+    paths = get_local_config()["paths"]
+    explicit = str(paths.get("data_converter_dir") or "").strip()
+    if explicit:
+        return explicit
+    return _DEFAULT_PATHS["data_converter_dir"]
 
 
 def get_govern_script() -> str:

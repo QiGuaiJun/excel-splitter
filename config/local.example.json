@@ -13,6 +13,7 @@
     "goods_dict_file": "",
     "qwkh_dir": "D:\\工作\\森宇\\资源文件\\会员数据导入\\企业微信",
     "legacy_source_config": "D:\\ProjectDevelopment\\源目录配置.json",
-    "govern_script": ""
+    "govern_script": "",
+    "data_converter_dir": "D:\\ProjectDevelopment\\data-converter-tool"
   }
 }

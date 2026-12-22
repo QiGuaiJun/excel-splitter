@@ -171,6 +171,14 @@ if __name__ == "__main__":
         print("自动录入监测已挂载")
     except Exception as _e:
         print("自动录入监测启动失败：%s" % _e)
+    # 数据源监测守护：data-converter(51978) 挂了（重启没拉起/被杀）就把它拉回来，
+    # 避免有赞订单/企业微信/会员小票等源文件变更再次静默无人检测。
+    try:
+        from services import monitor_guard
+        monitor_guard.start()
+        print("数据源监测守护已挂载")
+    except Exception as _e:
+        print("数据源监测守护启动失败：%s" % _e)
     threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     # 本机访问，不开公网
     app.run(host="127.0.0.1", port=port, debug=False)

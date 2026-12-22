@@ -161,13 +161,13 @@
       const r = await fetch("/api/analysis/sources-overview");
       const j = await r.json();
       if(!j.ok) throw new Error(j.msg || "读取失败");
-      renderWarehouseSources(j.data || []);
+      renderWarehouseSources(j.data || [], j.monitor_alive);
     }catch(e){
       wrap.innerHTML = `<div class="empty-state"><div class="big">⚠️</div>读取数仓数据源失败：${esc(e.message)}<br><span style="font-size:12px;color:var(--faint)">请确认 data-converter 监测服务正在运行</span></div>`;
     }
   }
 
-  function renderWarehouseSources(rows){
+  function renderWarehouseSources(rows, monitorAlive){
     const wrap = $("srcPanelWrap");
     if(!wrap) return;
     if(!rows.length){
@@ -235,7 +235,10 @@
         <div class="wh-card-foot">${syncHtml}</div>
       </div>`;
     }).join("");
-    wrap.innerHTML = `<div class="wh-grid">${cards}</div>`;
+    const banner = monitorAlive === false
+      ? `<div class="wh-monitor-warn">⚠️ 数据源监测服务（data-converter 51978）未运行：源文件变更不会被自动检测，下方是最后一次同步的结果。后台守护正在尝试自动拉起，请稍后刷新。</div>`
+      : "";
+    wrap.innerHTML = `${banner}<div class="wh-grid">${cards}</div>`;
   }
 
 

@@ -248,6 +248,7 @@
 .wh-sync.err .dot{background:var(--err-bar)}
 .wh-sync.warn{color:var(--gold)}
 .wh-sync.warn .dot{background:var(--gold-bar)}
+.wh-monitor-warn{margin-bottom:14px;padding:10px 14px;border-radius:var(--r-m,10px);background:var(--gold-soft);color:var(--gold);font-size:13px;line-height:1.5;border:1px solid var(--gold-bar)}
 
 /* 数据分发 · 选择数仓数据表：卡片上加表名和用途说明 */
 .src-card .sc-tbl{font-family:var(--ap-font-mono);font-size:11px;color:var(--faint);margin-bottom:6px}

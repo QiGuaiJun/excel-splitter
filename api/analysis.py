@@ -663,7 +663,10 @@ def sources_overview():
                 {"表名": "ads_qw_contact", "名称": "企业微信客户添加", "行数": qw_count,
                  "统计": qw_stats, "同步": _sync("企业微信"), "最新日期": qw_mx},
             ]
-        return jsonify({"ok": True, "data": data})
+        # 监测服务是否存活：前端据此提示「源文件变更不会被自动检测」，不再静默展示旧时间
+        from services import monitor_guard
+        monitor_alive = monitor_guard.probe()
+        return jsonify({"ok": True, "data": data, "monitor_alive": monitor_alive})
     finally:
         conn.close()
 
