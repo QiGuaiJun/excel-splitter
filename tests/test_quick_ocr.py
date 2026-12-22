@@ -138,6 +138,27 @@ def test_entry_excludes_applicant():
     assert r["姓名"] != "蒋明芳"
 
 
+# 2026-12-22 郑吉儿真实截图：入职流程无独立市场标签，市场站点「宁波商务部」，
+# 而终端名称「浙江家家福超市有限公司余姚富巷店」含「超市」，曾被误当市场。
+ZHENG_LINES = [
+    "健康顾问入职确认流程", "流程编号", "JKGWRZ2026121414252", "申请人", "郭建发",
+    "发起时间", "2026-12-14", "宁波商务部", "门店类型", "常规无折扣签署协议门店?",
+    "终端编码", "T0000620", "终端名称", "浙江家家福超市有限公司余姚富巷店",
+    "促销员类型", "专职", "促销员姓名", "郑吉儿", "促销员手机号", "13958383277",
+    "身份证号", "330219197705110461", "上岗日期", "2026-12-15",
+    "原工作品牌", "汽车销售", "是否进行工具指导", "是否进行资料交接",
+]
+
+
+def test_terminal_name_never_becomes_market():
+    """终端名称（门店/公司名）不是市场；市场取页面里的市场站点名。"""
+    r = ocr_lines_to_records(ZHENG_LINES)[0]
+    assert r["姓名"] == "郑吉儿"
+    assert r["市场"] == "宁波商务部", "实际=%r" % r["市场"]
+    assert r["门店编码"] == "T0000620"
+    assert r["岗位"] == "专职"
+
+
 # 用户 12-08：真实截图「离职促销名称」栏为空，OCR 把下一行标签「身份证号」当成了姓名。
 # 修复后：姓名必须为空（missing 含姓名），绝不能是任一表单标签或身份证号。
 EMPTY_NAME_LINES = [
@@ -277,4 +298,3 @@ def test_recover_keeps_blank_when_cell_empty(tmp_path):
     _recover_missing_values(img_path, FakeEngine(), lines, boxes, recs)
     assert recs[0]["姓名"] == ""
     assert "姓名" in recs[0]["missing"]
-

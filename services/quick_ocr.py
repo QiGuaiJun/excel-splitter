@@ -5,8 +5,10 @@
 所以用确定性正则解析。识别不到的字段留空，由界面提示补全（规则4）。
 """
 import re
+import json
 
 from services.quick_extract import FIELDS, PHONE_RE, normalize_record
+from api.paths_config import MARKET_EXT_CONFIG_PATH
 
 # OA 表单标签 → 字段（标签独立一行、值在下一行）
 # 注意：故意不含「发起人」「交接人」——办手续的人不是要录入的本人。
@@ -16,7 +18,7 @@ OA_LABELS = {
     "促销员姓名": "姓名",
     "手机号码": "手机号", "手机号": "手机号", "电话": "手机号", "联系方式": "手机号",
     "促销员手机号": "手机号",
-    "所在市场": "市场", "归属市场": "市场", "市场": "市场",
+    "所在市场": "市场", "归属市场": "市场", "市场": "市场", "市场部": "市场",
     "促销员类型": "岗位", "岗位": "岗位", "岗位角色": "岗位", "职位": "岗位",
     "所在部门": "部门", "部门": "部门",
     "在职状态": "在职状态", "状态": "在职状态",
@@ -65,13 +67,36 @@ def _has_sep(s):
 # 入职确认流程截图里，市场值（如「杭州郊县商务商超」）没有独立标签，夹在时间行后面。
 # 只在「市场」字段完全没抓到时才用这个 fallback，抓含市场关键词、且明显不是表头/地址的行。
 _MARKET_KW = re.compile(r"商超|OTC|销售部|市场|超市|大区|事业部")
-_MARKET_EXCLUDE = re.compile(r"名称|编码|类型|编号|地址|总部|类型")
+# 终端名称/门店名（如「浙江家家福超市有限公司余姚富巷店」）含「超市」「店」，
+# 不能当成市场。先排除公司/门店类词，再用映射表兜底确认市场名。
+_MARKET_EXCLUDE = re.compile(r"名称|编码|类型|编号|地址|总部|有限|公司|商行|商贸|贸易|分店|门市|经营部")
 
 
-def _market_candidate(lines, known):
+def _known_market_names():
+    """从市场映射配置读可识别的市场别名（键是部门/市场别名，值是标准市场）。"""
+    try:
+        with open(MARKET_EXT_CONFIG_PATH, encoding="utf-8") as f:
+            cfg = json.load(f)
+        mapping = cfg.get("部门映射", cfg)
+        return {k for k, v in mapping.items() if str(v or "").strip() not in ("", "职能部门")}
+    except Exception:
+        return set()
+
+
+def _market_candidate(lines, known, skip=()):
+    # ① 先查市场映射表：页面里出现的标准市场/别名（如「宁波商务部」）直接认
+    names = _known_market_names()
+    if names:
+        for ln in lines:
+            s = (ln or "").strip()
+            if not s or s in known or s in skip or len(s) > 20:
+                continue
+            if s in names:
+                return s
+    # ② 关键词兜底：只在映射表认不出时才用，且排除门店/公司名
     for ln in lines:
         s = (ln or "").strip()
-        if not s or s in known or len(s) > 20:
+        if not s or s in known or s in skip or len(s) > 20:
             continue
         if _MARKET_KW.search(s) and not _MARKET_EXCLUDE.search(s):
             return s
@@ -148,8 +173,15 @@ def lines_to_pairs(lines):
             val = "".join(parts)
         pairs[field] = val
     # 市场没抓到时：从无标签行里找市场名（入职流程截图的市场值没有独立标签）
+    # 标签的下一行是标签值（如终端名称→门店名），不能当成市场候选
+    value_lines = set()
+    for i, line in enumerate(lines[:-1]):
+        if line in known or line in _FORM_LABELS:
+            nxt = (lines[i + 1] or "").strip()
+            if nxt:
+                value_lines.add(nxt)
     if not pairs.get("市场"):
-        cand = _market_candidate(lines, known)
+        cand = _market_candidate(lines, known, value_lines)
         if cand:
             pairs["市场"] = cand
     # 有离职时间没有在职状态 → 判离职
