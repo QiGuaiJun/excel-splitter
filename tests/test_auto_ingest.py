@@ -126,3 +126,45 @@ def test_failed_state_not_retried_same_fingerprint(tmp_path, monkeypatch):
     assert auto_ingest._fingerprint(str(img)) == fp   # 没改动
     img.write_bytes(b"abcd")  # 改动 → 指纹变
     assert auto_ingest._fingerprint(str(img)) != fp
+
+
+def test_market_change_goes_through_normalized_dept_not_phantom_field():
+    """截图市场只经归一后写所在部门，不能再产出「归属市场」假字段（2026-12-24）。"""
+    idx = {"by_phone": {"15252225628": 2},
+           "persons": {2: {"所在部门": "杭州市区商务商超", "在职状态": "在职"}}}
+    rec = {"姓名": "韩红岩", "手机号": "15252225628", "市场": "杭州商超部市区",
+           "在职状态": "离职", "missing": []}
+    ch, err = auto_ingest.build_change(rec, idx)
+    assert err is None and ch["action"] == "UPDATE"
+    # 杭州商超部市区 归一=杭州市区商务商超，与所在部门一致 → 不产生部门变更；更不会出现 归属市场
+    assert "归属市场" not in ch["new"]
+    assert ch["new"] == {"在职状态": "离职"}
+
+
+def test_market_change_to_other_standard_market_updates_dept():
+    idx = {"by_phone": {"15252225628": 2},
+           "persons": {2: {"所在部门": "杭州市区商务商超", "在职状态": "在职"}}}
+    rec = {"姓名": "韩红岩", "手机号": "15252225628", "市场": "杭州OTC部市区", "missing": []}
+    ch, _ = auto_ingest.build_change(rec, idx)
+    assert ch["new"] == {"所在部门": "杭州市区OTC"}
+
+
+def test_market_change_goes_through_normalized_dept_not_phantom_field():
+    """截图市场只经归一后写所在部门，不能再产出「归属市场」假字段（2026-12-24）。"""
+    idx = {"by_phone": {"15252225628": 2},
+           "persons": {2: {"所在部门": "杭州市区商务商超", "在职状态": "在职"}}}
+    rec = {"姓名": "韩红岩", "手机号": "15252225628", "市场": "杭州商超部市区",
+           "在职状态": "离职", "missing": []}
+    ch, err = auto_ingest.build_change(rec, idx)
+    assert err is None and ch["action"] == "UPDATE"
+    # 杭州商超部市区 归一=杭州市区商务商超，与所在部门一致 → 不产生部门变更；更不会出现 归属市场
+    assert "归属市场" not in ch["new"]
+    assert ch["new"] == {"在职状态": "离职"}
+
+
+def test_market_change_to_other_standard_market_updates_dept():
+    idx = {"by_phone": {"15252225628": 2},
+           "persons": {2: {"所在部门": "杭州市区商务商超", "在职状态": "在职"}}}
+    rec = {"姓名": "韩红岩", "手机号": "15252225628", "市场": "杭州OTC部市区", "missing": []}
+    ch, _ = auto_ingest.build_change(rec, idx)
+    assert ch["new"] == {"所在部门": "杭州市区OTC"}

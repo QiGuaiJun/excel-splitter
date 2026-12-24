@@ -59,12 +59,27 @@ def _find_src(filename):
     return os.path.join(BASE_DIR, filename)
 
 
+def _hr_date_key(path):
+    """人事表文件名日期排序键：健康顾问人事26.12.18.xlsx → (2026, 12, 18)。
+
+    不能按路径字符串排序：字符串里 "26.12.7" > "26.12.18"（'7' > '1'），
+    会把 12 月 7 日的旧表当成最新（2026-12-24 发现：最新 26.12.18 存在却一直在读 26.12.7）。
+    """
+    name = os.path.basename(path)
+    m = re.search(r"健康顾问人事(\d{2,4})\.(\d{1,2})\.(\d{1,2})", name)
+    if not m:
+        return (0, 0, 0, name)
+    y = int(m.group(1))
+    y = y + 2000 if y < 100 else y
+    return (y, int(m.group(2)), int(m.group(3)), name)
+
+
 def _glob_hr():
-    """glob 人事表：人事表子目录优先，其次根目录；均按绝对路径返回。"""
+    """glob 人事表：人事表子目录优先，其次根目录；按文件名里的日期升序返回。"""
     out = []
     for d in (_SUB_HR, ""):
         out.extend(glob.glob(os.path.join(BASE_DIR, d, "健康顾问人事*.xlsx")))
-    return sorted(set(out))
+    return sorted(set(out), key=_hr_date_key)
 
 
 MW = dict(host="127.0.0.1", port=3306, user="root", password="123456",
@@ -312,7 +327,7 @@ def read_extra_roles():
             if nm and role:
                 roles[nm].add(role)
     # 人事表 岗位调整（促销员编码列其实是姓名；调换岗位是新岗位）
-    for f in _glob_hr():
+    for f in reversed(_glob_hr()):
         try:
             wb = openpyxl.load_workbook(f, read_only=True, data_only=True)
         except Exception:
