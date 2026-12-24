@@ -106,3 +106,32 @@ def test_failed_same_fp_no_log_spam(env):
     roster_watch.tick(env["src"], env["state"], now=NOW + 5)
     fails = [b for b in env["calls"]["batch"] if "失败" in b["msg"]]
     assert len(fails) == 1                      # 同一指纹失败只记一次
+
+
+def test_trigger_governance_falls_back_inprocess_on_empty_failure(monkeypatch):
+    """子进程空输出非 0（运行环境拒绝 spawn，退出码 5）→ 自动走进程内治理兜底。"""
+    from types import SimpleNamespace
+    from services import roster_govern as rg
+
+    monkeypatch.setattr(rg.subprocess, "run",
+                        lambda *a, **k: SimpleNamespace(returncode=5, stdout="", stderr=""))
+    called = []
+    monkeypatch.setattr(rg, "_run_governance_inprocess",
+                        lambda source_path=None: called.append(source_path) or (True, "ok"))
+    ok, msg = rg.trigger_governance()
+    assert ok is True and msg == "ok"
+    assert called == [None]
+
+
+def test_trigger_governance_reports_normal_failure_without_fallback(monkeypatch):
+    from types import SimpleNamespace
+    from services import roster_govern as rg
+
+    monkeypatch.setattr(rg.subprocess, "run",
+                        lambda *a, **k: SimpleNamespace(returncode=1, stdout="", stderr="boom"))
+    called = []
+    monkeypatch.setattr(rg, "_run_governance_inprocess",
+                        lambda source_path=None: called.append(1) or (True, "ok"))
+    ok, msg = rg.trigger_governance()
+    assert ok is False and "boom" in msg
+    assert called == []

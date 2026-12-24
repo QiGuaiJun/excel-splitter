@@ -57,13 +57,46 @@ def mark_governance_done():
         return -1
 
 
+def _run_governance_inprocess(source_path: str | None = None) -> tuple[bool, str]:
+    """兜底：子进程被运行环境拒绝（返回非 0 且零输出，如退出码 5）时，在当前进程内跑治理。
+
+    治理脚本本身只用局部连接 + 事务，跑完即关，不把半截事务挂在共享连接上；
+    这里仅作为 subprocess 起不来时的最后手段（2026-12-24 实测：被外层沙箱托管的
+    python 进程一段时间后再 spawn 子进程会空输出退出码 5，进程内执行正常）。
+    """
+    import contextlib
+    import importlib.util
+    import io
+    import traceback
+
+    target = get_govern_script()
+    spec = importlib.util.spec_from_file_location("_govern_person_inproc", target)
+    mod = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(mod)
+        old_argv = sys.argv
+        buf = io.StringIO()
+        argv = [target, "--write"]
+        if source_path:
+            argv += ["--source", source_path]
+        try:
+            sys.argv = argv
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                mod.main()
+        finally:
+            sys.argv = old_argv
+        return True, "治理成功(进程内兜底)"
+    except Exception as exc:  # noqa: BLE001
+        return False, ("进程内治理失败：%s" % traceback.format_exc()[-300:] or str(exc))
+
+
 def trigger_governance(script_path: str | None = None,
                        source_path: str | None = None) -> tuple[bool, str]:
     """跑一次治理（重放 cfg_person_decision）。
 
-    默认目标就是 scripts/govern_person.py，统一走 subprocess：它依赖
+    默认目标就是 scripts/govern_person.py，优先走 subprocess：它依赖
     `--write` 的备份/对账/重放三段式，在独立进程里跑才不会把半截事务
-    留在 web 进程的连接上。
+    留在 web 进程的连接上。子进程无法启动（非 0 且零输出）时走进程内兜底。
     """
     target = script_path or get_govern_script()
     args = [sys.executable, target, "--write"]
@@ -82,6 +115,11 @@ def trigger_governance(script_path: str | None = None,
     if p.returncode == 0:
         return True, "治理成功"
     detail = (p.stderr or p.stdout or "").strip()[-260:] or "无输出"
+    if not (p.stdout or "").strip() and not (p.stderr or "").strip():
+        ok2, msg2 = _run_governance_inprocess(source_path)
+        if ok2:
+            return True, msg2
+        detail = msg2[-260:]
     try:
         import datetime as _dt
         _log = os.path.join(BASE_DIR, "data", "governance_trigger.log")
