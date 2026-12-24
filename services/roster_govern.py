@@ -82,6 +82,16 @@ def trigger_governance(script_path: str | None = None,
     if p.returncode == 0:
         return True, "治理成功"
     detail = (p.stderr or p.stdout or "").strip()[-260:] or "无输出"
+    try:
+        import datetime as _dt
+        _log = os.path.join(BASE_DIR, "data", "governance_trigger.log")
+        os.makedirs(os.path.dirname(_log), exist_ok=True)
+        with open(_log, "a", encoding="utf-8") as _f:
+            _f.write("%s rc=%s args=%s cwd=%s out=%r err=%r\n" % (
+                _dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), p.returncode,
+                args, BASE_DIR, (p.stdout or "")[-300:], (p.stderr or "")[-300:]))
+    except Exception:
+        pass
     return False, "治理失败(退出码 %s)：%s" % (p.returncode, detail)
 
 
