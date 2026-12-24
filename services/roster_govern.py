@@ -81,7 +81,8 @@ def trigger_governance(script_path: str | None = None,
         return False, str(e)[:300]
     if p.returncode == 0:
         return True, "治理成功"
-    return False, ((p.stderr or p.stdout or "")[-300:] or "治理失败")
+    detail = (p.stderr or p.stdout or "").strip()[-260:] or "无输出"
+    return False, "治理失败(退出码 %s)：%s" % (p.returncode, detail)
 
 
 def main():
