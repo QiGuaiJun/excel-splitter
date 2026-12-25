@@ -575,7 +575,7 @@ def sources_overview():
 
             def _latest(dim):
                 cur.execute(
-                    "SELECT 维度类型, 文件名, 行数, 状态, created_at "
+                    "SELECT id, 维度类型, 文件名, 行数, 状态, created_at "
                     "FROM log_sync WHERE 维度类型=%s ORDER BY id DESC LIMIT 1", (dim,))
                 return cur.fetchone()
 
@@ -631,21 +631,33 @@ def sources_overview():
                 s = str(v)
                 return s[:10]  # 日期部分 YYYY-MM-DD
 
-            def _sync(dim):
-                r = _latest(dim)
+            def _sync_row(r):
                 if not r:
                     return None
                 return {"维度类型": r["维度类型"], "文件名": r["文件名"],
                         "行数": r["行数"], "状态": r["状态"],
                         "created_at": str(r["created_at"]) if r["created_at"] else ""}
 
+            def _sync(dim):
+                return _sync_row(_latest(dim))
+
+            # 人员主档由「员工花名册 + 人事表」两份源文件驱动：谁后同步就显示谁。
+            # 原来只看花名册 → 用户更新人事表（26.12.24）后卡片仍显示花名册文件名/时间，
+            # 明明已检测并治理完也像是「检测没生效」（2026-12-25 反馈）。
+            _person_rows = [r for r in (_latest("花名册"), _latest("人事表")) if r]
+            _person_latest = max(_person_rows, key=lambda r: r["id"]) if _person_rows else None
+            person_sync = _sync_row(_person_latest)
+            person_sync_detail = {"花名册": _sync_row(_latest("花名册")),
+                                  "人事表": _sync_row(_latest("人事表"))}
+
             ticket_mn, ticket_mx = _fmt_t(t["mn"]), _fmt_t(t["mx"])
             youzan_mn, youzan_mx = _fmt_t(y["mn"]), _fmt_t(y["mx"])
 
             # 数据最新日期：这个源里数据本身覆盖到哪一天（不是同步时间）
             data = [
-                {"表名": "dim_person", "名称": "人员主档（花名册）", "行数": roster_count,
-                 "统计": roster_stats, "同步": _sync("花名册"), "最新日期": "—"},
+                {"表名": "dim_person", "名称": "人员主档（花名册·人事表）", "行数": roster_count,
+                 "统计": roster_stats, "同步": person_sync,
+                 "同步明细": person_sync_detail, "最新日期": "—"},
                 {"表名": "dim_goods_dict", "名称": "商品字典", "行数": goods_count,
                  "统计": [{"k": "一级分类数", "v": goods_cat}], "同步": _sync("商品字典"),
                  "最新日期": "—"},

@@ -202,19 +202,31 @@
         : "";
       const sync = r.同步;
       const tm = s => { const t = String(s||""); return t.length > 16 ? t.slice(5,16) : t; };
+      // 人员主档同时由「员工花名册 + 人事表」驱动：明细行把两份源的最新检测都摆出来，
+      // 避免更新人事表后只看到花名册时间 → 误以为人事表检测没生效（2026-12-25）。
+      const dm = r.同步明细;
+      const dmLine = dm ? `<span class="wh-sync-l2">${["花名册","人事表"].map(k=>{
+          const x = dm[k];
+          return x ? `${esc(k)} ${esc(tm(x.created_at))} ${esc(x.状态||"—")}` : `${esc(k)} 未同步`;
+        }).join(" · ")}</span>` : "";
+      const dmTitle = dm ? ["花名册","人事表"].map(k=>{
+          const x = dm[k];
+          return `${k}：${x ? (x.文件名||"—") + "（" + (x.行数??0) + " 行）" : "暂无同步"}`;
+        }).join(" / ") : "";
       let syncHtml;
       if(sync && sync.状态 === "待治理"){
         syncHtml = `<div class="wh-sync warn" title="文件已变更，但人员主档由治理流程维护，不会自动写库">
-          <span class="wh-sync-l1"><span class="dot"></span>文件已变更，待重新治理</span>
-          <span class="wh-sync-l2">${esc(tm(sync.created_at))}</span></div>`;
+          <span class="wh-sync-l1"><span class="dot"></span>文件已变更，待重新治理${sync.维度类型==="人事表"?" · 人事表":""}</span>
+          <span class="wh-sync-l2">${esc(tm(sync.created_at))}</span>${dmLine}</div>`;
       } else if(sync && sync.状态 === "待处理"){
         syncHtml = `<div class="wh-sync warn" title="文件已变更，后台将自动跑企微客户添加并入库">
           <span class="wh-sync-l1"><span class="dot"></span>文件已变更，待自动处理</span>
           <span class="wh-sync-l2">${esc(tm(sync.created_at))}</span></div>`;
       } else if(sync){
-        syncHtml = `<div class="wh-sync ${sync.状态==="成功"?"ok":"err"}">
-          <span class="wh-sync-l1"><span class="dot"></span>最近同步 · ${esc(sync.状态||"—")} · ${esc(tm(sync.created_at))}</span>
-          <span class="wh-sync-l2">${esc(sync.文件名||"—")}（${sync.行数??0} 行）</span></div>`;
+        const srcTag = dm && sync.维度类型 ? ` · ${esc(sync.维度类型)}` : "";
+        syncHtml = `<div class="wh-sync ${sync.状态==="成功"?"ok":"err"}"${dmTitle?` title="${esc(dmTitle)}"`:""}>
+          <span class="wh-sync-l1"><span class="dot"></span>最近同步${srcTag} · ${esc(sync.状态||"—")} · ${esc(tm(sync.created_at))}</span>
+          <span class="wh-sync-l2">${esc(sync.文件名||"—")}（${sync.行数??0} 行）</span>${dmLine}</div>`;
       } else {
         syncHtml = `<div class="wh-sync"><span class="wh-sync-l1"><span class="dot"></span>尚无同步记录</span></div>`;
       }
