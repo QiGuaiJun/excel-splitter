@@ -114,8 +114,8 @@ def spawn_watchdog(root: str) -> int:
         raise FileNotFoundError("未找到 %s\\scripts\\watchdog_server.py" % root)
     flags = 0
     if os.name == "nt":
-        flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
-                 | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        # CREATE_NO_WINDOW：绝不弹控制台黑窗口（原来用 DETACHED_PROCESS）
+        flags = 0x08000000 | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     proc = subprocess.Popen(
         cmd,
         cwd=str(root),

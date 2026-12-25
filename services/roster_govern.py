@@ -109,6 +109,9 @@ def trigger_governance(script_path: str | None = None,
             encoding="utf-8", errors="replace", timeout=600,
             cwd=BASE_DIR,
             env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            # 不给治理子进程分配控制台窗口：否则从 pythonw/无控制台进程触发时会
+            # 每次闪出一个黑窗口（2026-12-25 用户反馈黑窗口重复弹出）。
+            creationflags=(0x08000000 if os.name == "nt" else 0),
         )
     except Exception as e:
         return False, str(e)[:300]
