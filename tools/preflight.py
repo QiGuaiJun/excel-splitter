@@ -43,6 +43,7 @@ import ast
 import json
 import os
 import re
+import subprocess
 import sys
 
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", "tmp",
@@ -422,6 +423,28 @@ def get_listeners(ports=None):
 # ---------------------------------------------------------------------------
 # 汇总
 # ---------------------------------------------------------------------------
+def parse_collected_tests(output):
+    """从 `pytest --collect-only -q` 输出里解析收集到的用例数；解析失败返回 None。"""
+    m = re.search(r"(\d+)\s+tests?\s+collected", output or "")
+    return int(m.group(1)) if m else None
+
+
+def collect_test_count(root):
+    """自动跑 `pytest --collect-only -q` 取真实用例数（2026-12-28：取消手工 --tests）。
+
+    手工填数字会漂移（README 曾写 534、实际 567），还容易忘改导致 C5 噪声。
+    失败返回 None（C5 自动跳过，不阻塞其他检查）。
+    """
+    try:
+        r = subprocess.run(
+            [sys.executable, "-m", "pytest", "--collect-only", "-q",
+             "-p", "no:cacheprovider"],
+            cwd=root, capture_output=True, text=True, timeout=120)
+    except Exception:
+        return None
+    return parse_collected_tests((r.stdout or "") + "\n" + (r.stderr or ""))
+
+
 def run_all(root, instances=None, actual_tests=None):
     """跑全部检查，返回结构化报告。
 
@@ -475,11 +498,17 @@ def main(argv=None):
     ap.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     ap.add_argument("--strict", action="store_true", help="有 P0/P1 问题时退出码 1")
     ap.add_argument("--no-instances", action="store_true", help="跳过单实例检查")
-    ap.add_argument("--tests", type=int, default=None, help="真实测试数（用于 C5）")
+    ap.add_argument("--tests", type=int, default=None,
+                    help="真实测试数（用于 C5）；省略时自动 pytest --collect-only")
     args = ap.parse_args(argv)
 
     instances = None if args.no_instances else get_listeners()
-    report = run_all(args.root, instances=instances, actual_tests=args.tests)
+    actual_tests = args.tests
+    if actual_tests is None:
+        actual_tests = collect_test_count(args.root)
+        if actual_tests is None:
+            print("提示：自动统计测试数失败，C5 本轮跳过（可手动 --tests N）。")
+    report = run_all(args.root, instances=instances, actual_tests=actual_tests)
 
     icon = {"P0": "🔴", "P1": "🟠", "P2": "🟡"}
     print("=" * 72)

@@ -279,3 +279,38 @@ def test_run_all_passes_on_clean_tree(tmp_path):
     _write(tmp_path, "services/ok.py", "def f():\n    return 1\n")
     report = preflight.run_all(str(tmp_path), instances=None, actual_tests=None)
     assert report["failed"] is False
+
+
+# ---------------------------------------------------------------------------
+# C5 测试数自动统计（2026-12-28：取消手填 --tests）
+# ---------------------------------------------------------------------------
+def test_parse_collected_tests_reads_pytest_summary():
+    assert preflight.parse_collected_tests("567 tests collected in 2.39s\n") == 567
+    assert preflight.parse_collected_tests("1 test collected in 0.10s") == 1
+    assert preflight.parse_collected_tests("no tests ran") is None
+    assert preflight.parse_collected_tests("") is None
+
+
+def test_collect_test_count_runs_collect_only(monkeypatch):
+    seen = {}
+
+    class _R:
+        stdout = "567 tests collected in 2.39s\n"
+        stderr = ""
+
+    def fake_run(cmd, **kw):
+        seen["cmd"] = cmd
+        seen["cwd"] = kw.get("cwd")
+        return _R()
+
+    monkeypatch.setattr(preflight.subprocess, "run", fake_run)
+    assert preflight.collect_test_count("/some/root") == 567
+    assert "--collect-only" in seen["cmd"]
+    assert seen["cwd"] == "/some/root"
+
+
+def test_collect_test_count_returns_none_on_failure(monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("pytest missing")
+    monkeypatch.setattr(preflight.subprocess, "run", boom)
+    assert preflight.collect_test_count("/some/root") is None
