@@ -666,7 +666,6 @@ function renderNav(){
   if(currentModule==='logs')$("navLogs")&&$("navLogs").classList.add("active");
 }
 /* 首屏引导：未选文件时显示介绍，选完文件让位给 STEP 操作界面 */
-const DEMO_CONTACT="";   /* 填邮箱 / 企微 / 表单链接后，“预约演示”直接跳转；留空则显示接入说明 */
 function updateIntro(){
   const intro=$("intro"); if(!intro) return;
   const hasData=!!(S.data&&S.data.sheets&&S.data.sheets.length);
@@ -678,12 +677,6 @@ function toggleTpl(){
   const bar=$("tplbar"), arrow=$("tplArrow"); if(!bar) return;
   const collapsed=bar.classList.toggle("collapsed");
   if(arrow) arrow.textContent=collapsed?"▸":"▾";
-}
-function openDemo(){
-  if(DEMO_CONTACT){window.open(DEMO_CONTACT,"_blank");return;}
-  const body=$("demoBody"); if(!body) return;
-  body.innerHTML='<p style="margin:0 0 12px;color:var(--sub);font-size:14px;line-height:1.7">演示预约通道还没接入。把邮箱、企微或表单链接填到脚本里的 DEMO_CONTACT，这个按钮就会直接跳转。</p><button class="btn btn-ghost" type="button" onclick="hideModal(\'demoModal\')">知道了</button>';
-  if(window.showModal) showModal("demoModal");
 }
 function goStep(n){
   if(n<1||n>TOTAL)return;
@@ -1351,15 +1344,6 @@ $("tplDel").onclick=delTpl;
 loadTpls();
 renderNav();goStep(1);
 </script>
-<!-- 预约演示弹窗 -->
-<div class="modal-mask" id="demoModal">
-  <div class="modal">
-    <div class="modal-head"><h3>预约演示</h3><span class="close" onclick="hideModal('demoModal')">×</span></div>
-    <div class="modal-body" id="demoBody"></div>
-    <div class="modal-foot"><button class="btn btn-ghost" onclick="hideModal('demoModal')">关闭</button></div>
-  </div>
-</div>
-
 <!-- 数据源选择弹窗 -->
 <div class="modal-mask" id="sourcePickerModal">
   <div class="modal wide">

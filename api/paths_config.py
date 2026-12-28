@@ -163,11 +163,4 @@ def get_govern_script() -> str:
     if explicit:
         return explicit
 
-    candidates = [
-        os.path.join(BASE_DIR, "scripts", "govern_person.py"),
-        os.path.join(TMP_DIR, "_govern_person.py"),
-    ]
-    for p in candidates:
-        if os.path.isfile(p):
-            return p
-    return candidates[0]
+    return os.path.join(BASE_DIR, "scripts", "govern_person.py")

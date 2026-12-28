@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Apple 设计系统（DESIGN.md）主题与静态资源回归测试。"""
+"""Obsidian Slate 深空双色设计系统（DESIGN.md）主题与静态资源回归测试。"""
 from pathlib import Path
 
 from app import app
@@ -13,13 +13,14 @@ def test_design_md_and_tokens_exist():
     tokens_css = ROOT / "static" / "design-tokens.css"
     assert design_md.exists(), "缺少仓库根目录 DESIGN.md"
     assert tokens_css.exists(), "缺少 static/design-tokens.css"
+    assert "Obsidian Slate" in design_md.read_text(encoding="utf-8")
     tokens_text = tokens_css.read_text(encoding="utf-8")
-    assert "--ap-color-primary-focus: #0071e3;" in tokens_text
-    assert "--ap-color-canvas-parchment: #f5f5f7;" in tokens_text
-    assert "--ap-radius-lg: 18px;" in tokens_text
+    assert "--obs-primary: #4f46e5;" in tokens_text
+    assert "--obs-side-top: #0f172a;" in tokens_text
+    assert "--ease-out: cubic-bezier(0.22, 1, 0.36, 1);" in tokens_text
 
 
-def test_index_loads_apple_design_tokens():
+def test_index_loads_obsidian_design_tokens():
     client = app.test_client()
     resp = client.get("/")
     assert resp.status_code == 200
@@ -27,6 +28,7 @@ def test_index_loads_apple_design_tokens():
     assert "/static/design-tokens.css" in html
     assert "--obs-primary" in html
     assert "#ffed00" not in html
+    assert "demoModal" not in html
 
     tokens_resp = client.get("/static/design-tokens.css")
     assert tokens_resp.status_code == 200

@@ -5,7 +5,7 @@
 逻辑在代码里（不建规则引擎），结果写 memberworkbench 的 ads_analysis_result /
 dws_order_matched / log_manual_override。
 
-连接走 db.memberworkbench（3306 memberworkbench），不复用 db.connection.py（3307）。
+连接走 db.memberworkbench（3306 memberworkbench）。
 """
 import io
 import sys

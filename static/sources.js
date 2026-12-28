@@ -219,7 +219,7 @@
       wrap.innerHTML = `<div class="empty-state"><div class="big">${_IC.folderEmpty}</div>暂无数据源</div>`;
       return;
     }
-    const ICONS = {"dim_person":_IC.users,"dim_roster":_IC.users,"dim_goods_dict":_IC.tag,"dim_ticket":_IC.receipt,"ods_youzan_order":_IC.cart,"ads_qw_contact":_IC.chat};
+    const ICONS = {"dim_person":_IC.users,"dim_goods_dict":_IC.tag,"dim_ticket":_IC.receipt,"ods_youzan_order":_IC.cart,"ads_qw_contact":_IC.chat};
     // 每张卡的固定骨架：2 个关键统计（短数值），其余收进「更多统计」；长值一律折叠
     const KEY_STATS = {
       "dim_person": ["在职","离职"],
