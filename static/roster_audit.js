@@ -139,4 +139,10 @@
     }
     await AU_load();
   };
+  // 顶栏全局刷新：重拉汇总 + 当前筛选条件下的卡片（保留筛选与分页）
+  window.AU_refresh = async function(){
+    const j = await api("summary");
+    if(j.ok) renderSummary(j.data);
+    await AU_load();
+  };
 })();

@@ -194,7 +194,7 @@
     if(kind === "market") EX.filterMarket = val;
     loadExceptions();
   };
-  window.EX_refresh = function(){ loadExceptions(); };
+  window.EX_refresh = function(){ return loadExceptions(); };
 
   window.EX_open = function(orderNo){
     const r = EX.rows.find(x=>String(x.订单号) === String(orderNo));

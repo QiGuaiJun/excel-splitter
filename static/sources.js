@@ -377,5 +377,7 @@
   window.showModal = showModal;
   window.hideModal = hideModal;
   window.toast = toast;
+  // 顶栏全局刷新：重新拉取数据源状态（保留当前模块上下文）
+  window.SRC_refresh = function(){ return loadWarehouseSources(); };
 })();
 

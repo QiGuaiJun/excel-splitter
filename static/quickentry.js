@@ -143,6 +143,8 @@
     el("qeRecognize").addEventListener("click", doRecognize);
     el("qeConfirm").addEventListener("click", doConfirm);
   };
+  // 顶栏全局刷新：只重拉状态，不重复绑定按钮事件（QE_init 会 addEventListener，重复调用会重复提交）
+  window.QE_refresh = function(){ return loadStatus(); };
   if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", window.QE_init);
   else window.QE_init();
 })();

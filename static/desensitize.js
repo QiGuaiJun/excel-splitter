@@ -215,4 +215,7 @@
       ).join("") +
       '</div>' + skipHtml;
   }
+
+  // 顶栏全局刷新：全表脱敏是本地文件处理，没有服务端数据可重拉；重新确认绑定即可
+  window.DES_refresh = function(){ DES_init(); return false; };
 })();

@@ -106,7 +106,7 @@
     else toast("这批结果可在「分析清单」按区间查看");
   };
 
-  window.LOG_refresh = function(){ loadLogs(); };
+  window.LOG_refresh = function(){ return loadLogs(); };
 
   window.LOG_init = function(){
     loadLogs();

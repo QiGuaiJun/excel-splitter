@@ -298,3 +298,44 @@ def test_task_lists_render_visible_error_when_api_fails():
     # 分析页接口失败也要有可见空态，不留白
     an_js = _read(ANALYSIS_JS)
     assert "an-empty" in an_js, "analysis.js 缺少空态占位"
+
+
+# ---------------------------------------------------------------------------
+# 顶栏全局刷新按钮（2026-12-28）：每个模块都要能刷新当前模块数据，不用 F5
+# ---------------------------------------------------------------------------
+def test_topbar_has_global_refresh_button_and_refresh_js():
+    html = _read(INDEX_HTML)
+    topbar = html.split('<div class="topbar" id="topbar">', 1)[1].split('</div>\n\n    <section', 1)[0]
+    assert 'id="btnRefresh"' in topbar, "顶栏右上角必须有全局刷新按钮"
+    assert 'onclick="refreshCurrentModule()"' in topbar
+    assert '/static/refresh.js' in html, "refresh.js 必须被页面加载"
+    css = re.sub(r"\s+", "", html)
+    assert ".top-refresh-btn" in css and "topRefreshSpin" in css, "刷新按钮要有加载旋转样式"
+
+
+def test_every_module_registers_a_refresh_hook():
+    """8 个模块都要有 *_refresh（提前初始化入口），否则全局按钮在该模块就是空操作。"""
+    hooks = {
+        "static/sources.js": "window.SRC_refresh",
+        "static/quickentry.js": "window.QE_refresh",
+        "static/roster_audit.js": "window.AU_refresh",
+        "static/logs.js": "window.LOG_refresh",
+        "static/analysis.js": "window.AN_refresh",
+        "static/exceptions.js": "window.EX_refresh",
+        "static/desensitize.js": "window.DES_refresh",
+    }
+    for rel, hook in hooks.items():
+        js = _read(BASE_DIR / rel)
+        assert hook in js, "%s 未注册 %s" % (rel, hook)
+    html = _read(INDEX_HTML)
+    assert "window.DIST_refresh" in html, "数据分发模块（index.html）未注册 DIST_refresh"
+    rjs = _read(BASE_DIR / "static" / "refresh.js")
+    for mod in ("sources", "quickentry", "audit", "distribute", "logs",
+                "analysis", "exceptions", "desensitize"):
+        assert (mod + ":") in rjs, "refresh.js 缺少模块 %s 的映射" % mod
+
+
+def test_refresh_button_does_not_full_page_reload():
+    rjs = _read(BASE_DIR / "static" / "refresh.js")
+    assert "location.reload" not in rjs, "刷新当前模块不应整页 reload（会丢失页面状态）"
+    assert "refreshCurrentModule" in rjs
