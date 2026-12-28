@@ -147,7 +147,7 @@
       return;
     }
     if(!EX.rows.length){
-      el.innerHTML = `<div class="ex-empty"><div class="big">🎉</div>
+      el.innerHTML = `<div class="ex-empty"><div class="big"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" style="color:var(--ok)"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 12.5l2.5 2.5 4.5-5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         没有待处理的异常订单<br>
         <span style="font-size:12px;">全库 ≤70 分的订单都已确认归属</span></div>`;
       return;

@@ -78,6 +78,11 @@
       el.innerHTML = `<div class="an-empty">暂无分析任务</div>`;
       return;
     }
+    const IC_QW = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const IC_OK = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const IC_BAR = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M18 20V10M12 20V4M6 20v-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const IC_PLAY = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4l14 8-14 8V4z"/></svg>`;
+    const IC_DL = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
     el.innerHTML = A.tasks.map(t=>{
       const on = t.是否启用 === 1 || t.是否启用 === "1" || t.是否启用 === true;
       const key = esc(t.任务键);
@@ -86,7 +91,7 @@
       return `
       <div class="an-task-card ${on?'':'off'} ${isQw?'an-task-qw':''} ${isOk?'an-task-ok':''}">
         <div class="an-task-head">
-          <div class="an-task-icon">${isQw?'💬':(isOk?'🔗':'📊')}</div>
+          <div class="an-task-icon">${isQw?IC_QW:(isOk?IC_OK:IC_BAR)}</div>
           <div>
             <div class="an-task-name">${esc(t.名称)}</div>
             <div class="an-task-sub">${esc(t.任务键)}</div>
@@ -94,13 +99,13 @@
           <span class="an-task-tag ${on?'on':'off'}">${on?'已启用':'未启用'}</span>
         </div>
         ${isOk
-          ? `<button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="OK_analyze()">${on?'▶ 开始分析':'暂未启用'}</button>
+          ? `<button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="OK_analyze()">${on?`${IC_PLAY} 开始分析`:'暂未启用'}</button>
              ${A.okStats
-               ? `<button class="btn btn-primary an-task-run" onclick="OK_download()">⬇ 下载结果（xlsx）</button>
+               ? `<button class="btn btn-primary an-task-run" onclick="OK_download()">${IC_DL} 下载结果（xlsx）</button>
                   <div class="an-task-last">批次：${esc(A.okStats.batch||'')}</div>`
                : ''}
              ${A.okError ? `<div class="an-ok-error">${esc(A.okError)}</div>` : ''}`
-          : `<button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="${isQw?'QW_run()':`AN_run('${key}')`}">${on?(isQw?'▶ 开始处理':'▶ 开始分析'):'暂未启用'}</button>`}
+          : `<button class="btn btn-primary an-task-run" ${on?'':`disabled`} onclick="${isQw?'QW_run()':`AN_run('${key}')`}">${on?(isQw?`${IC_PLAY} 开始处理`:`${IC_PLAY} 开始分析`):'暂未启用'}</button>`}
         <div class="an-task-last">${isOk?'读取订单库全量 → 开始分析 → 下载结果（xlsx）':(t.最后运行时间?'上次运行 '+fmtTime(t.最后运行时间):'尚未运行')}</div>
       </div>`;
     }).join("");
@@ -123,7 +128,7 @@
     const order = {};
     dims.forEach((d,i)=>order[d]=i);
     const items = Object.values(latest).sort((a,b)=>(order[a.维度类型]??99)-(order[b.维度类型]??99));
-    el.innerHTML = `<span class="an-sync-title">🔄 数据源同步</span>` +
+    el.innerHTML = `<span class="an-sync-title"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M21 12a9 9 0 11-2.64-6.36M21 4v5h-5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg> 数据源同步</span>` +
       items.map(s=>{
         const ok = s.状态 === "成功";
         const pending = s.状态 === "待治理";
@@ -365,7 +370,7 @@
       </div>`;
 
     // 异常清单
-    html += `<div class="an-section-title">⚠️ 异常清单（需人工判断）<span class="badge-count">${abnormal.length}</span></div>`;
+    html += `<div class="an-section-title"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" style="color:var(--gold)"><path d="M12 4l9 16H3L12 4zM12 10v4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="17" r=".9" fill="currentColor"/></svg> 异常清单（需人工判断）<span class="badge-count">${abnormal.length}</span></div>`;
     if(abnormal.length){
       html += `<div class="table-wrap"><table class="an-table">
         <thead><tr><th>订单号</th><th>健康顾问</th><th>归属市场</th><th>购买属性</th><th>健康值</th><th>原因</th><th></th></tr></thead>
@@ -383,7 +388,7 @@
       });
       html += `</tbody></table></div>`;
     } else {
-      html += `<div class="an-empty">🎉 无异常订单</div>`;
+      html += `<div class="an-empty">无异常订单</div>`;
     }
 
     // 正常清单（折叠显示前 20）
@@ -522,7 +527,7 @@
       A.okStats = j;
       toast(`完成：共 ${j.rows||0} 行 · 匹配 ${j.matched||0} · 未找到 ${j.not_found||0}`, "ok");
       if(wrap) wrap.innerHTML = `<div class="an-result-card"><div class="an-result-head">
-        <h3>🔗 一键关系 · 分析完成</h3></div>
+        <h3>一键关系 · 分析完成</h3></div>
         <div class="an-stats">
           <div class="an-stat"><div class="n">${j.orders||0}</div><div class="l">订单数</div></div>
           <div class="an-stat"><div class="n">${j.rows||0}</div><div class="l">明细行数</div></div>
@@ -606,7 +611,7 @@
     let html = `
     <div class="an-result-card qw-card">
       <div class="an-result-head">
-        <h3>💬 企微客户添加 · 处理结果</h3>
+        <h3>企微客户添加 · 处理结果</h3>
         <span class="qw-batch">批次 ${esc(Q.batch)} · 共 ${Q.total} 条</span>
         <span class="spacer"></span>
         <a class="btn btn-ghost" href="/api/qwkh/download-detail?batch=${encodeURIComponent(Q.batch)}">⬇ 下载明细总表</a>
@@ -633,7 +638,7 @@
         <span>第 ${Q.page} / ${totalPages} 页</span>
         <button class="btn btn-ghost" ${Q.page>=totalPages?'disabled':''} onclick="QW_goto(${Q.page+1})">下一页</button>
       </div>
-      <div class="an-section-title">📊 汇总（按添加人 + 门店名称）</div>
+      <div class="an-section-title">汇总（按添加人 + 门店名称）</div>
       <div class="table-wrap"><table class="an-table qw-sum">
         <thead><tr><th>添加人</th><th>门店名称</th><th>企微好友数</th></tr></thead>
         <tbody>${Q.summary.length ? Q.summary.map(s=>`<tr><td>${esc(s["添加人"]||"")}</td><td>${esc(s["门店名称"]||"")}</td><td><b>${esc(s["企微好友数"])}</b></td></tr>`).join("")

@@ -37,7 +37,7 @@
   function renderLoadError(msg){
     const el = $("logList");
     if(!el) return;
-    el.innerHTML = `<div class="empty-state"><div class="big">⚠️</div>
+    el.innerHTML = `<div class="empty-state"><div class="big"><svg width="36" height="36" viewBox="0 0 24 24" fill="none"><path d="M12 4l9 16H3L12 4zM12 10v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="17" r="1" fill="currentColor"/></svg></div>
       <div>运行记录读取失败</div>
       <div style="font-size:12.5px;margin-top:8px;color:#c0392b">${esc(msg)}</div>
       <button class="btn btn-ghost" type="button" style="margin-top:14px" onclick="LOG_refresh()">重试</button>
@@ -54,7 +54,7 @@
     const el = $("logList");
     if(!el) return;
     if(!LOG.list.length){
-      el.innerHTML = `<div class="empty-state"><div class="big">🗂️</div>
+      el.innerHTML = `<div class="empty-state"><div class="big"><svg width="36" height="36" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.5"/><path d="M12 7v5l3.5 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></div>
         <div>暂无运行记录</div>
         <div style="font-size:12.5px;margin-top:6px">在「分析清单」点「开始分析」后，每次运行都会记成一个批次</div>
       </div>`;

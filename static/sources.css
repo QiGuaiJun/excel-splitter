@@ -224,7 +224,7 @@
 .wh-card:nth-child(4n+4){border-top-color:#8b5cf6}
 .wh-card:hover{box-shadow:var(--ap-shadow-hover);transform:translateY(-2px)}
 .wh-head{display:flex;align-items:center;gap:10px;min-height:30px}
-.wh-icon{font-size:20px;line-height:1}
+.wh-icon{width:34px;height:34px;border-radius:9px;background:var(--primary-soft);color:var(--primary);display:inline-flex;align-items:center;justify-content:center;flex:none}
 .wh-name{font-family:var(--ap-font-display);font-size:var(--fs-16);font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wh-tbl{margin-left:auto;font-size:11px;color:var(--faint);background:var(--bg);padding:3px 9px;border-radius:999px;font-family:var(--ap-font-mono);white-space:nowrap}
 .wh-count{font-family:var(--ap-font-display);font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:var(--ink);line-height:1;margin-top:14px}

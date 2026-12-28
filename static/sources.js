@@ -193,18 +193,33 @@
       if(!j.ok) throw new Error(j.msg || "读取失败");
       renderWarehouseSources(j.data || [], j.monitor_alive);
     }catch(e){
-      wrap.innerHTML = `<div class="empty-state"><div class="big">⚠️</div>读取数仓数据源失败：${esc(e.message)}<br><span style="font-size:12px;color:var(--faint)">请确认 data-converter 监测服务正在运行</span></div>`;
+      wrap.innerHTML = `<div class="empty-state"><div class="big"><svg width="36" height="36" viewBox="0 0 24 24" fill="none"><path d="M12 4l9 16H3L12 4zM12 10v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="17" r="1" fill="currentColor"/></svg></div>读取数仓数据源失败：${esc(e.message)}<br><span style="font-size:12px;color:var(--faint)">请确认 data-converter 监测服务正在运行</span></div>`;
     }
   }
+
+  const _SVG = (p) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none">${p}</svg>`;
+  const _IC = {
+    users: _SVG('<path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="7" r="4" stroke="currentColor" stroke-width="1.8"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'),
+    tag: _SVG('<path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="7" cy="7" r="1.2" fill="currentColor"/>'),
+    receipt: _SVG('<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 8h8M8 12h8M8 16h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>'),
+    cart: _SVG('<circle cx="9" cy="20" r="1.5" stroke="currentColor" stroke-width="1.7"/><circle cx="18" cy="20" r="1.5" stroke="currentColor" stroke-width="1.7"/><path d="M2 3h3l2.4 12.2a2 2 0 002 1.6h9.2a2 2 0 002-1.6L22 7H6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'),
+    chat: _SVG('<path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'),
+    chart: _SVG('<path d="M18 20V10M12 20V4M6 20v-6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>'),
+    link: _SVG('<path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'),
+    filter: _SVG('<path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'),
+    phone: _SVG('<rect x="5" y="2" width="14" height="20" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 18h.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'),
+    file: _SVG('<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 2v6h6M8 13h8M8 17h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'),
+    folderEmpty: '<svg width="36" height="36" viewBox="0 0 24 24" fill="none"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  };
 
   function renderWarehouseSources(rows, monitorAlive){
     const wrap = $("srcPanelWrap");
     if(!wrap) return;
     if(!rows.length){
-      wrap.innerHTML = `<div class="empty-state"><div class="big">📂</div>暂无数据源</div>`;
+      wrap.innerHTML = `<div class="empty-state"><div class="big">${_IC.folderEmpty}</div>暂无数据源</div>`;
       return;
     }
-    const ICONS = {"dim_person":"👥","dim_roster":"👥","dim_goods_dict":"🏷️","dim_ticket":"🧾","ods_youzan_order":"🛒","ads_qw_contact":"💬"};
+    const ICONS = {"dim_person":_IC.users,"dim_roster":_IC.users,"dim_goods_dict":_IC.tag,"dim_ticket":_IC.receipt,"ods_youzan_order":_IC.cart,"ads_qw_contact":_IC.chat};
     // 每张卡的固定骨架：2 个关键统计（短数值），其余收进「更多统计」；长值一律折叠
     const KEY_STATS = {
       "dim_person": ["在职","离职"],
@@ -266,7 +281,7 @@
       return `
       <div class="wh-card">
         <div class="wh-head">
-          <div class="wh-icon">${ICONS[r.表名]||"📄"}</div>
+          <div class="wh-icon">${ICONS[r.表名]||_IC.file}</div>
           <div class="wh-name">${esc(r.名称)}</div>
           <span class="wh-tbl">${esc(r.表名)}</span>
         </div>
@@ -278,7 +293,7 @@
       </div>`;
     }).join("");
     const banner = monitorAlive === false
-      ? `<div class="wh-monitor-warn">⚠️ 数据源监测服务（data-converter 51978）未运行：源文件变更不会被自动检测，下方是最后一次同步的结果。后台守护正在尝试自动拉起，请稍后刷新。</div>`
+      ? `<div class="wh-monitor-warn">数据源监测服务（data-converter 51978）未运行：源文件变更不会被自动检测，下方是最后一次同步的结果。后台守护正在尝试自动拉起，请稍后刷新。</div>`
       : "";
     wrap.innerHTML = `${banner}<div class="wh-grid">${cards}</div>`;
   }
@@ -312,7 +327,7 @@
       : PICKER_CACHE;
     const el = $("pickerList");
     if(!list.length){
-      el.innerHTML = `<div class="empty-state"><div class="big">📂</div>${kw ? "没有匹配的数据表" : "数仓里暂无可用数据表"}</div>`;
+      el.innerHTML = `<div class="empty-state"><div class="big">${_IC.folderEmpty}</div>${kw ? "没有匹配的数据表" : "数仓里暂无可用数据表"}</div>`;
       return;
     }
     el.innerHTML = list.map(ds=>{
@@ -322,7 +337,7 @@
       return `
       <div class="src-card" ${disabled ? 'style="opacity:.5;cursor:not-allowed"' : `onclick="pickSource('${esc(ds.table)}')"`}>
         <div class="sc-head">
-          <div class="sc-icon">${ICONS_DB[ds.table] || "📋"}</div>
+          <div class="sc-icon">${ICONS_DB[ds.table] || _IC.file}</div>
           <div class="sc-name">${esc(ds.label)}</div>
           <span class="status-tag ${disabled ? "error" : "ready"}">${bad ? "不可用" : (ds.rows ? "可选" : "空表")}</span>
         </div>
@@ -339,9 +354,9 @@
   };
 
   const ICONS_DB = {
-    ads_analysis_result: "📊", dws_order_matched: "🔗", dwd_order_cleaned: "🧽",
-    ods_youzan_order: "🛒", dim_person: "👥", dim_person_phone: "📱",
-    dim_ticket: "🧾", dim_goods_dict: "🏷️", ads_qw_contact: "💬",
+    ads_analysis_result: _IC.chart, dws_order_matched: _IC.link, dwd_order_cleaned: _IC.filter,
+    ods_youzan_order: _IC.cart, dim_person: _IC.users, dim_person_phone: _IC.phone,
+    dim_ticket: _IC.receipt, dim_goods_dict: _IC.tag, ads_qw_contact: _IC.chat,
   };
   window.pickSource = async function(table){
     const ds = PICKER_CACHE.find(s=>s.table===table);
