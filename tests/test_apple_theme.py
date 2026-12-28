@@ -25,11 +25,11 @@ def test_index_loads_apple_design_tokens():
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
     assert "/static/design-tokens.css" in html
-    assert "--ap-color-primary-focus" in html
+    assert "--obs-primary" in html
     assert "#ffed00" not in html
 
     tokens_resp = client.get("/static/design-tokens.css")
     assert tokens_resp.status_code == 200
-    assert "#0071e3" in tokens_resp.get_data(as_text=True)
+    assert "#4f46e5" in tokens_resp.get_data(as_text=True)
     assert 'data-module="home"' not in html
     assert "/static/home.css" not in html

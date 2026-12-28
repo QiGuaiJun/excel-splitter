@@ -87,9 +87,11 @@
   --ap-shadow-hover: 0 4px 12px rgba(15, 23, 42, 0.06), 0 12px 28px rgba(15, 23, 42, 0.06);
   --ap-shadow-modal: 0 24px 60px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(15, 23, 42, 0.06);
 
-  /* Obsidian Slate Dual-Tone Sidebar Tokens */
-  --obs-side-top: #0d1321;
-  --obs-side-bottom: #111a2e;
+  /* Obsidian Slate Dual-Tone Theme Tokens (Direction 03) */
+  --obs-primary: #4f46e5;
+  --obs-primary-hover: #6366f1;
+  --obs-side-top: #0f172a;
+  --obs-side-bottom: #111c33;
   --obs-side-border: rgba(255, 255, 255, 0.08);
   --obs-side-ink: #94a3b8;
   --obs-side-ink-strong: #f8fafc;

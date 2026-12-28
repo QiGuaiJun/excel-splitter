@@ -8,21 +8,22 @@
 <link rel="stylesheet" href="/static/design-tokens.css">
 <style>
 :root{
-  --bg:var(--ap-color-canvas-parchment);--panel:var(--ap-color-canvas);--surface:var(--ap-color-surface-pearl);
-  --ink:var(--ap-color-ink);--sub:var(--ap-color-ink-muted-60);--faint:var(--ap-color-ink-muted-48);
-  --line:rgba(15,23,42,.08);--line-soft:#f1f5f9;--line-strong:#cbd5e1;
-  --primary:var(--ap-color-primary-focus);--primary-d:var(--ap-color-primary);--primary-h:var(--ap-color-primary-hover);
-  --on-primary:var(--ap-color-on-primary);
-  --primary-soft:var(--ap-color-primary-soft);--primary-border:var(--ap-color-primary-border);
-  --ok:var(--ap-color-success);--ok-bar:var(--ap-color-success-bar);--ok-soft:var(--ap-color-success-soft);
-  --err:var(--ap-color-error);--err-ink:var(--ap-color-error);--err-bar:var(--ap-color-error-bar);--err-soft:var(--ap-color-error-soft);
-  --gold:var(--ap-color-warning);--gold-bar:var(--ap-color-warning-bar);--gold-soft:var(--ap-color-warning-soft);
-  --side1:var(--obs-side-top);--side2:var(--obs-side-bottom);
-  --shadow:var(--ap-shadow-card);--radius:var(--ap-radius-lg);
+  --bg:#f1f5f9;--panel:#ffffff;--surface:#f8fafc;
+  --ink:#0f172a;--sub:#475569;--faint:#64748b;
+  --line:#e2e8f0;--line-soft:#f1f5f9;--line-strong:#cbd5e1;
+  --primary:var(--obs-primary);--primary-d:#4338ca;--primary-h:var(--obs-primary-hover);
+  --on-primary:#ffffff;
+  --primary-soft:rgba(79,70,229,.10);--primary-border:rgba(79,70,229,.28);
+  --ok:#059669;--ok-bar:#10b981;--ok-soft:rgba(5,150,105,.11);
+  --err:#e11d48;--err-ink:#e11d48;--err-bar:#f43f5e;--err-soft:rgba(225,29,72,.11);
+  --gold:#d97706;--gold-bar:#f59e0b;--gold-soft:rgba(217,119,6,.12);
+  --side1:#0f172a;--side2:#111c33;
+  --cyan:#38bdf8;
+  --shadow:0 2px 8px rgba(15,23,42,.04);--radius:14px;
   --fs-12:12px;--fs-13:13px;--fs-14:14px;--fs-16:16px;--fs-20:20px;--fs-24:24px;
-  --r-xs:var(--ap-radius-xs);--r-s:10px;--r-m:14px;--r-l:var(--ap-radius-lg);
+  --r-xs:6px;--r-s:10px;--r-m:14px;--r-l:14px;
   --ease:var(--ease-out);
-  --blue:var(--ap-color-info);--blue-d:var(--ap-color-primary);--blue-soft:var(--ap-color-info-soft);
+  --blue:#0ea5e9;--blue-d:#0284c7;--blue-soft:rgba(14,165,233,.11);
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
@@ -30,7 +31,7 @@ body{font-family:var(--ap-font-text);background:var(--bg);color:var(--ink);font-
 .app{display:grid;grid-template-columns:252px 1fr;height:100vh;overflow:hidden}
 aside{background:linear-gradient(180deg,var(--side1) 0%,var(--side2) 100%);color:var(--obs-side-ink-strong);display:flex;flex-direction:column;padding:20px 14px 16px;border-right:1px solid rgba(15,23,42,.22);box-shadow:inset -1px 0 0 rgba(255,255,255,.04)}
 .brand{display:flex;align-items:center;gap:11px;padding:2px 8px 18px;border-bottom:1px solid var(--obs-side-border)}
-.brand .logo{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#0071e3 0%,#2997ff 100%);color:#fff;display:flex;align-items:center;justify-content:center;flex:none;box-shadow:0 6px 16px rgba(0,113,227,.36),inset 0 1px 0 rgba(255,255,255,.28)}
+.brand .logo{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#4f46e5 0%,#06b6d4 100%);color:#fff;display:flex;align-items:center;justify-content:center;flex:none;box-shadow:0 6px 16px rgba(79,70,229,.38),inset 0 1px 0 rgba(255,255,255,.25)}
 .brand h1{font-family:var(--ap-font-display);font-size:16px;color:#fff;font-weight:600;letter-spacing:-.01em}
 .brand p{font-size:11.5px;color:var(--obs-side-ink);margin-top:2px}
 .nav{margin-top:16px;display:flex;flex-direction:column;gap:3px;flex:1;overflow-y:auto}
@@ -96,16 +97,16 @@ tbody td{padding:10px 14px;border-bottom:1px solid var(--line-soft);font-size:14
 .sheet-opt .tick{margin-left:auto;width:20px;height:20px;border-radius:50%;background:var(--primary);color:#fff;display:none;align-items:center;justify-content:center;flex:none}
 .sheet-opt.sel .tick{display:flex}
 .tools{display:flex;gap:8px;margin-bottom:16px;align-items:center;flex-wrap:wrap}
-.btn{font-family:var(--ap-font-text);cursor:pointer;border-radius:var(--ap-radius-pill);font-size:13.5px;font-weight:500;letter-spacing:-.01em;padding:8px 18px;min-height:36px;border:1px solid transparent;transition:transform .12s var(--ease),background-color .18s var(--ease),border-color .18s var(--ease),color .18s var(--ease),box-shadow .18s var(--ease);display:inline-flex;align-items:center;justify-content:center;gap:7px;line-height:1.2;user-select:none}
+.btn{font-family:var(--ap-font-text);cursor:pointer;border-radius:10px;font-size:13px;font-weight:600;letter-spacing:-.01em;padding:8px 16px;min-height:36px;border:1px solid transparent;transition:transform .12s var(--ease),background-color .18s var(--ease),border-color .18s var(--ease),color .18s var(--ease),box-shadow .18s var(--ease);display:inline-flex;align-items:center;justify-content:center;gap:7px;line-height:1.2;user-select:none}
 .btn:active:not(:disabled){transform:scale(.975)}
 .btn svg{flex:none}
-.btn-ghost{background:var(--panel);color:var(--ink);border-color:rgba(0,0,0,.11);box-shadow:0 1px 2px rgba(0,0,0,.04)}.btn-ghost:hover{background:var(--surface);border-color:rgba(0,0,0,.2);box-shadow:0 2px 6px rgba(0,0,0,.07)}
+.btn-ghost{background:var(--panel);color:var(--ink);border-color:var(--line);box-shadow:0 1px 2px rgba(15,23,42,.05)}.btn-ghost:hover{background:var(--surface);border-color:var(--line-strong);box-shadow:0 2px 8px rgba(15,23,42,.08)}
 .btn-ghost:disabled{opacity:.45;box-shadow:none;cursor:not-allowed}
-.btn-primary{background:linear-gradient(180deg,#0077ed 0%,#006be0 100%);color:var(--on-primary);border-color:rgba(0,102,204,.35);box-shadow:0 1px 2px rgba(0,113,227,.26),inset 0 1px 0 rgba(255,255,255,.22);font-weight:600}.btn-primary:hover{background:linear-gradient(180deg,#0a80f5 0%,#0071e3 100%);box-shadow:0 4px 14px rgba(0,113,227,.32),inset 0 1px 0 rgba(255,255,255,.26);transform:translateY(-.5px)}
+.btn-primary{background:linear-gradient(135deg,#4f46e5 0%,#6366f1 100%);color:var(--on-primary);border-color:rgba(79,70,229,.35);box-shadow:0 4px 12px rgba(79,70,229,.28),inset 0 1px 0 rgba(255,255,255,.2);font-weight:600}.btn-primary:hover{background:linear-gradient(135deg,#4338ca 0%,#4f46e5 100%);box-shadow:0 6px 18px rgba(79,70,229,.36),inset 0 1px 0 rgba(255,255,255,.24);transform:translateY(-1px)}
 .btn-primary:disabled{background:var(--line-strong);color:rgba(255,255,255,.85);border-color:var(--line-strong);box-shadow:none;transform:none;cursor:not-allowed}
 #tplDel:hover{color:var(--err);background:var(--err-soft);border-color:rgba(255,59,48,.24)}
 select,input[type=text]{font-family:var(--ap-font-text);font-size:13.5px;padding:8px 12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--panel);color:var(--ink);transition:border-color .16s var(--ease),box-shadow .16s var(--ease)}
-select:focus,input[type=text]:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3.5px rgba(0,113,227,.18)}
+select:focus,input[type=text]:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3.5px rgba(79,70,229,.18)}
 select:disabled,input:disabled{background:var(--bg);color:var(--faint)}
 .field-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
 .fcard{border:1.5px solid var(--line);border-radius:12px;padding:12px;cursor:pointer;transition:border-color .18s var(--ease),background-color .18s var(--ease);background:var(--panel);display:flex;flex-direction:column;gap:8px}
@@ -225,9 +226,9 @@ tbody tr:last-child td{border-bottom:none}tbody tr:hover{background:var(--surfac
 }
 @media(max-width:860px){.app{grid-template-columns:1fr;grid-template-rows:auto 1fr}aside{flex-direction:row;align-items:center;overflow-x:auto;padding:10px}.brand{border:none;padding:0 12px 0 0}.nav{flex-direction:row;margin:0}.step .d,.side-foot{display:none}.stage,.topbar,.footer,.intro{padding-left:18px;padding-right:18px}.summary{grid-template-columns:1fr}}
 </style>
-<link rel="stylesheet" href="/static/sources.css?v=obs2">
+<link rel="stylesheet" href="/static/sources.css?v=obs3">
 <link rel="stylesheet" href="/static/logs.css?v=apple2">
-<link rel="stylesheet" href="/static/analysis.css?v=obs1">
+<link rel="stylesheet" href="/static/analysis.css?v=obs3">
 <link rel="stylesheet" href="/static/analysis-progress.css?v=apple1">
 <link rel="stylesheet" href="/static/exceptions.css?v=apple2">
 <link rel="stylesheet" href="/static/quickentry.css?v=apple1">
