@@ -301,41 +301,40 @@ def test_task_lists_render_visible_error_when_api_fails():
 
 
 # ---------------------------------------------------------------------------
-# 顶栏全局刷新按钮（2026-12-28）：每个模块都要能刷新当前模块数据，不用 F5
+# 顶栏全局刷新按钮（2026-12-28）：整页重载，重载后回到当前模块（替代 F5）
 # ---------------------------------------------------------------------------
 def test_topbar_has_global_refresh_button_and_refresh_js():
     html = _read(INDEX_HTML)
     topbar = html.split('<div class="topbar" id="topbar">', 1)[1].split('</div>\n\n    <section', 1)[0]
     assert 'id="btnRefresh"' in topbar, "顶栏右上角必须有全局刷新按钮"
     assert 'onclick="refreshCurrentModule()"' in topbar
+    assert "整页重载" in topbar, "按钮提示应说明是整页重载"
     assert '/static/refresh.js' in html, "refresh.js 必须被页面加载"
     css = re.sub(r"\s+", "", html)
-    assert ".top-refresh-btn" in css and "topRefreshSpin" in css, "刷新按钮要有加载旋转样式"
+    assert ".top-refresh-btn" in css and ".topbar-right" in css
 
 
-def test_every_module_registers_a_refresh_hook():
-    """8 个模块都要有 *_refresh（提前初始化入口），否则全局按钮在该模块就是空操作。"""
-    hooks = {
-        "static/sources.js": "window.SRC_refresh",
-        "static/quickentry.js": "window.QE_refresh",
-        "static/roster_audit.js": "window.AU_refresh",
-        "static/logs.js": "window.LOG_refresh",
-        "static/analysis.js": "window.AN_refresh",
-        "static/exceptions.js": "window.EX_refresh",
-        "static/desensitize.js": "window.DES_refresh",
-    }
-    for rel, hook in hooks.items():
-        js = _read(BASE_DIR / rel)
-        assert hook in js, "%s 未注册 %s" % (rel, hook)
-    html = _read(INDEX_HTML)
-    assert "window.DIST_refresh" in html, "数据分发模块（index.html）未注册 DIST_refresh"
+def test_refresh_js_does_full_page_reload_and_restores_current_module():
     rjs = _read(BASE_DIR / "static" / "refresh.js")
+    assert "location.reload()" in rjs, "顶栏刷新必须整页重载（等同 F5）"
+    assert "sessionStorage" in rjs, "重载前要记住当前模块，避免跳回数据分发首页"
+    assert "goModule" in rjs, "重载后要回到刷新前的模块"
     for mod in ("sources", "quickentry", "audit", "distribute", "logs",
                 "analysis", "exceptions", "desensitize"):
-        assert (mod + ":") in rjs, "refresh.js 缺少模块 %s 的映射" % mod
+        assert ('"%s"' % mod) in rjs, "refresh.js 缺少模块 %s" % mod
+    # 不再走旧的「各模块自己局部刷新」映射
+    for stale in ("SRC_refresh", "QE_refresh", "AU_refresh", "DIST_refresh",
+                  "AN_refresh", "DES_refresh", "REFRESH ="):
+        assert stale not in rjs, "refresh.js 不应再引用旧的局部刷新钩子 %s" % stale
 
 
-def test_refresh_button_does_not_full_page_reload():
-    rjs = _read(BASE_DIR / "static" / "refresh.js")
-    assert "location.reload" not in rjs, "刷新当前模块不应整页 reload（会丢失页面状态）"
-    assert "refreshCurrentModule" in rjs
+def test_internal_refresh_buttons_still_work_and_no_stale_topbar_hooks():
+    """运行历史/异常工作台自己的刷新按钮保留；顶栏刷新不再依赖各模块钩子。"""
+    assert "window.LOG_refresh" in _read(BASE_DIR / "static" / "logs.js")
+    assert "window.EX_refresh" in _read(BASE_DIR / "static" / "exceptions.js")
+    for rel in ("static/sources.js", "static/quickentry.js", "static/roster_audit.js",
+                "static/analysis.js", "static/desensitize.js"):
+        js = _read(BASE_DIR / rel)
+        for name in ("SRC_refresh", "QE_refresh", "AU_refresh", "AN_refresh", "DES_refresh"):
+            assert name not in js, "%s 仍残留旧顶栏钩子 %s" % (rel, name)
+    assert "DIST_refresh" not in _read(INDEX_HTML)

@@ -1,63 +1,52 @@
 // -*- coding: utf-8 -*-
-/* 顶栏「刷新」按钮 · 全局刷新当前模块（2026-12-28）
+/* 顶栏「刷新」按钮 · 整页重载（2026-12-28）
  *
- * 背景：此前刷新页面数据必须按 F5，会整页重载、丢失当前模块的筛选/展开/滚动位置。
+ * 用户偏好的刷新方式：跟 F5 一样整页重载，拿到全部最新数据与最新前端代码，
+ * 但重载后自动回到刷新前所在的模块（不强制跳回「数据分发」）。
  * 用法：顶栏右上角 #btnRefresh → refreshCurrentModule()。
- *   - 按 currentModule 调对应模块的 *_refresh()（各模块自己负责重新 fetch 服务端数据）；
- *   - 不整页 reload；完成后顺带刷新左下角健康状态；
- *   - 各模块未提供 refresh 时退回重新执行其初始化入口（见 sources.js MODULES）。
+ *   - 点击时把 currentModule 记进 sessionStorage，然后 location.reload()；
+ *   - 页面重载完成后读取并清除该键，调 goModule(mod) 回到原模块；
+ *   - 分发向导的文件/拆分状态在整页重载后会丢失（与 F5 一致），其余模块的
+ *     列表数据由各自 init 重新拉取。
  */
 (function () {
   "use strict";
-  const $ = id => document.getElementById(id);
+  const RETURN_KEY = "wb_reload_module";
+  const MODULES = ["sources", "quickentry", "audit", "distribute",
+                   "logs", "analysis", "exceptions", "desensitize"];
 
-  function toast(msg, type) {
-    if (typeof window.toast === "function") { window.toast(msg, type); return; }
-    const t = document.createElement("div");
-    t.className = "toast " + (type || "");
-    t.textContent = msg;
-    document.body.appendChild(t);
-    setTimeout(() => t.remove(), 2600);
+  window.refreshCurrentModule = function () {
+    try {
+      const mod = (typeof currentModule !== "undefined") ? currentModule : "distribute";
+      if (MODULES.indexOf(mod) >= 0) sessionStorage.setItem(RETURN_KEY, mod);
+    } catch (e) {
+      /* 隐私模式等禁用 storage 时：直接重载即可 */
+    }
+    location.reload();
+  };
+
+  function restoreModule() {
+    let mod = "";
+    try {
+      mod = sessionStorage.getItem(RETURN_KEY) || "";
+      sessionStorage.removeItem(RETURN_KEY);
+    } catch (e) {
+      return;
+    }
+    if (!mod || MODULES.indexOf(mod) < 0) return;
+    if (typeof window.goModule !== "function") return;
+    try {
+      window.goModule(mod);
+    } catch (e) {
+      console.error("恢复刷新前模块失败", e);
+    }
   }
 
-  const REFRESH = {
-    sources:     () => window.SRC_refresh && window.SRC_refresh(),
-    quickentry:  () => window.QE_refresh && window.QE_refresh(),
-    audit:       () => window.AU_refresh && window.AU_refresh(),
-    distribute:  () => window.DIST_refresh && window.DIST_refresh(),
-    logs:        () => window.LOG_refresh && window.LOG_refresh(),
-    analysis:    () => window.AN_refresh && window.AN_refresh(),
-    exceptions:  () => window.EX_refresh && window.EX_refresh(),
-    desensitize: () => window.DES_refresh && window.DES_refresh(),
-  };
-
-  window.refreshCurrentModule = async function () {
-    const mod = (typeof currentModule !== "undefined") ? currentModule : "distribute";
-    const fn = REFRESH[mod];
-    const btn = $("btnRefresh");
-    if (!fn) { toast("当前页面暂无可刷新的数据"); return; }
-    if (btn && btn.dataset.busy === "1") return;
-    if (btn) {
-      btn.dataset.busy = "1";
-      btn.classList.add("loading");
-      btn.disabled = true;
-    }
-    try {
-      const ret = await fn();
-      if (typeof window.refreshHealth === "function") {
-        try { await window.refreshHealth(); } catch (e) { /* 健康检测失败不影响刷新结果 */ }
-      }
-      if (ret === false) toast("全表脱敏为本地文件处理，无服务端数据可刷新", "ok");
-      else toast("已刷新当前模块", "ok");
-    } catch (e) {
-      console.error("刷新当前模块失败", e);
-      toast("刷新失败：" + ((e && e.message) || e), "err");
-    } finally {
-      if (btn) {
-        btn.dataset.busy = "";
-        btn.classList.remove("loading");
-        btn.disabled = false;
-      }
-    }
-  };
+  if (document.readyState === "loading") {
+    // 本文件在底部同步加载，之后还有一段内联启动脚本（goStep(1)）；
+    // DOMContentLoaded 晚于它触发，此时 goModule 已就绪，恢复不会被 goStep 覆盖。
+    document.addEventListener("DOMContentLoaded", restoreModule);
+  } else {
+    setTimeout(restoreModule, 0);
+  }
 })();

@@ -691,21 +691,6 @@
     }catch(e){ toast("网络错误："+e.message, "err"); }
   };
 
-  /* 顶栏全局刷新：任务/同步/进度 + 当前已打开的结果（积分加钱购结果或企微批次），
-     不重置用户已选的时间区间。 */
-  window.AN_refresh = async function(){
-    await Promise.all([loadTasks(), loadSync()]);
-    try{
-      const r = await fetch("/api/analysis/progress?task_key=jfqjg");
-      if(r.ok){
-        const j = await r.json();
-        if(j.ok && j.data){ A.progress = j.data; renderProgress(); }
-      }
-    }catch(e){ /* 无历史批次也正常 */ }
-    if(A.curTask) await loadResult();
-    if(Q.batch) await QW_load();
-  };
-
   window.AN = A;
   window.AN_init = init;
 })();
