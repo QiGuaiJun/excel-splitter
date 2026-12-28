@@ -197,19 +197,19 @@
     }
   }
 
-  const _SVG = (p) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none">${p}</svg>`;
+  const _SVG = (p) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none">${p}</svg>`;
   const _IC = {
-    users: _SVG('<path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="7" r="4" stroke="currentColor" stroke-width="1.8"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'),
-    tag: _SVG('<path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="7" cy="7" r="1.2" fill="currentColor"/>'),
-    receipt: _SVG('<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 8h8M8 12h8M8 16h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>'),
-    cart: _SVG('<circle cx="9" cy="20" r="1.5" stroke="currentColor" stroke-width="1.7"/><circle cx="18" cy="20" r="1.5" stroke="currentColor" stroke-width="1.7"/><path d="M2 3h3l2.4 12.2a2 2 0 002 1.6h9.2a2 2 0 002-1.6L22 7H6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'),
-    chat: _SVG('<path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'),
-    chart: _SVG('<path d="M18 20V10M12 20V4M6 20v-6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>'),
-    link: _SVG('<path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'),
-    filter: _SVG('<path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'),
-    phone: _SVG('<rect x="5" y="2" width="14" height="20" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 18h.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'),
-    file: _SVG('<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 2v6h6M8 13h8M8 17h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'),
-    folderEmpty: '<svg width="36" height="36" viewBox="0 0 24 24" fill="none"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+    users: _SVG('<circle cx="9.5" cy="7.5" r="3.6" fill="#fff" fill-opacity=".28" stroke="#fff" stroke-width="1.6"/><path d="M3 20c0-3.2 2.9-5.5 6.5-5.5S16 16.8 16 20" fill="#fff" fill-opacity=".2" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="17" cy="9" r="2.4" fill="#fff" fill-opacity=".4"/><path d="M17.5 14.5c2 .4 3.5 1.8 3.5 4" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-opacity=".8"/>'),
+    tag: _SVG('<path d="M20.2 13.2l-7 7a2 2 0 01-2.8 0L3 12.8V4a1 1 0 011-1h8.8l7.4 7.4a2 2 0 010 2.8z" fill="#fff" fill-opacity=".24" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.5" fill="#fff"/>'),
+    receipt: _SVG('<path d="M5 3v18l2.3-1.2L9.7 21l2.3-1.2 2.3 1.2 2.4-1.2L19 21V3l-2.3 1.2L14.3 3 12 4.2 9.7 3 7.3 4.2 5 3z" fill="#fff" fill-opacity=".22" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><path d="M8.5 9h7M8.5 12.5h7M8.5 16h4.5" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>'),
+    cart: _SVG('<path d="M6.2 7h15l-1.6 7.5a2 2 0 01-2 1.6H9.3a2 2 0 01-2-1.6L5.5 4H3" fill="#fff" fill-opacity=".22" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.5" cy="19.5" r="1.6" fill="#fff"/><circle cx="17.5" cy="19.5" r="1.6" fill="#fff"/>'),
+    chat: _SVG('<path d="M4 6.5A3.5 3.5 0 017.5 3h9A3.5 3.5 0 0120 6.5v6A3.5 3.5 0 0116.5 16H10l-4.2 3.2A.8.8 0 014.5 18.5V16A3.5 3.5 0 014 14.2v-7.7z" fill="#fff" fill-opacity=".22" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><circle cx="9.2" cy="9.5" r="1.15" fill="#fff"/><circle cx="12.5" cy="9.5" r="1.15" fill="#fff"/><circle cx="15.8" cy="9.5" r="1.15" fill="#fff"/>'),
+    chart: _SVG('<rect x="4" y="13" width="4" height="7" rx="1.2" fill="#fff" fill-opacity=".45"/><rect x="10" y="8.5" width="4" height="11.5" rx="1.2" fill="#fff" fill-opacity=".75"/><rect x="16" y="4.5" width="4" height="15.5" rx="1.2" fill="#fff"/>'),
+    link: _SVG('<circle cx="6.5" cy="12" r="3" fill="#fff" fill-opacity=".28" stroke="#fff" stroke-width="1.6"/><circle cx="17.5" cy="6.5" r="2.6" fill="#fff" fill-opacity=".28" stroke="#fff" stroke-width="1.6"/><circle cx="17.5" cy="17.5" r="2.6" fill="#fff" fill-opacity=".28" stroke="#fff" stroke-width="1.6"/><path d="M9.2 10.6l5.6-2.8M9.2 13.4l5.6 2.8" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/>'),
+    filter: _SVG('<path d="M21 4H3l7 8.5V19l4 1.8v-8.3L21 4z" fill="#fff" fill-opacity=".24" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>'),
+    phone: _SVG('<rect x="6" y="2.5" width="12" height="19" rx="2.6" fill="#fff" fill-opacity=".22" stroke="#fff" stroke-width="1.6"/><circle cx="12" cy="17.8" r="1.1" fill="#fff"/>'),
+    file: _SVG('<path d="M14 2.5H6.5a2 2 0 00-2 2v15a2 2 0 002 2h11a2 2 0 002-2V8l-5.5-5.5z" fill="#fff" fill-opacity=".22" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 2.5V8h5.5M8.5 13h7M8.5 16.5h4.5" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>'),
+    folderEmpty: '<svg width="36" height="36" viewBox="0 0 24 24" fill="none"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z" fill="currentColor" fill-opacity=".1" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
   };
 
   function renderWarehouseSources(rows, monitorAlive){
