@@ -1,0 +1,18 @@
+{
+  "_说明": "源目录唯一配置（纳入 git）。所有模块只经 services/srcpaths.py 读取；本机差异用环境变量 EXCEL_SPLITTER_PATHS_FILE 指向另一份同结构 JSON 覆盖。",
+  "roster_root": "D:\\工作\\森宇\\资源文件\\人员花名册",
+  "main_dir": "花名册主表",
+  "aux_dir": "花名册辅助表",
+  "hr_dir": "人事表",
+  "entry_root": "人员信息录入",
+  "pending_dir": "已录入",
+  "done_dir": "已完成",
+  "member_root": "D:\\工作\\森宇\\资源文件\\会员数据导入",
+  "qwkh_dir": "",
+  "data_converter_dir": "D:\\ProjectDevelopment\\data-converter-tool",
+  "member_subs": {
+    "企业微信": "企业微信",
+    "会员小票": "会员小票",
+    "云购商城": "云购商城"
+  }
+}

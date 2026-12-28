@@ -36,7 +36,7 @@ def test_e2e_pipeline(tmp_path, monkeypatch):
         "根目录": str(root), "主表目录": "花名册主表",
         "录入根目录": "人员信息录入", "待录入目录": "已录入", "已完成目录": "已完成",
     }, ensure_ascii=False), encoding="utf-8")
-    monkeypatch.setattr(auto_ingest, "CFG_PATH", str(cfg))
+    monkeypatch.setattr(auto_ingest.srcpaths, "CONFIG_PATH", str(cfg))
 
     # 治理打桩（不跑真实治理）
     gov = []
@@ -49,7 +49,7 @@ def test_e2e_pipeline(tmp_path, monkeypatch):
     # 放入一张真实截图（黄馨漪）
     shutil.copy2(REAL_SHOT, pending / "3.png")
 
-    r = auto_ingest.tick()
+    r = auto_ingest.auto_ingest_tick()
     assert r["written"] == 1 and r["moved"] == 1, r
     assert len(gov) == 1, "一批只治理一次"
 
@@ -69,5 +69,5 @@ def test_e2e_pipeline(tmp_path, monkeypatch):
     assert [f for f in os.listdir(pending) if not f.startswith(".")] == [], "已录入的截图应清空"
 
     # 状态里不再有该文件
-    st = auto_ingest.load_state(str(pending))
+    st = auto_ingest.load_ingest_state(str(pending))
     assert "3.png" not in st

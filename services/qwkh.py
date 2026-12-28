@@ -114,24 +114,18 @@ def read_source(path):
 
 
 def load_roster(path=ROSTER_PATH):
-    """读花名册[新版本]，返回 {姓名: [(所在部门, 门店编码), ...]}（带 mtime 缓存）。"""
+    """读花名册[新版本] → {姓名: [(所在部门, 门店编码), ...]}（带 mtime 缓存）。
+
+    解析统一走 services.source_reader.read_roster_index（按列名，不按列位置）。
+    """
+    from services.source_reader import read_roster_index
     sig = _file_sig(path)
     if sig is not None:
         with _DIM_CACHE_LOCK:
             cached = _DIM_CACHE.get(("roster", sig))
             if cached is not None:
                 return cached
-    rows = read_rows_fast(path, "新版本", min_row=2)
-    roster = defaultdict(list)
-    for r in rows:
-        if not r or len(r) < 2:
-            continue
-        dept = _cell_to_str(r[0]).strip()
-        name = _cell_to_str(r[1]).strip()
-        code = _cell_to_str(r[3]).strip() if len(r) > 3 else ""
-        if name:
-            roster[name].append((dept, code))
-    res = dict(roster)
+    res = read_roster_index(path)
     if sig is not None:
         with _DIM_CACHE_LOCK:
             _DIM_CACHE[("roster", sig)] = res
@@ -803,7 +797,7 @@ QW_STATE_FILE = os.path.join(BASE_DIR, "data", "qwkh_watch_state.json")
 QW_STABLE_SECONDS = 30
 
 
-def check_pending():
+def pending_qwkh_ids():
     """返回企业微信「待处理」的 log_sync id 列表。"""
     try:
         conn = get_mw_connection()
@@ -870,7 +864,7 @@ def qwkh_tick(src=None, state_path=None, now=None, stable=QW_STABLE_SECONDS):
     返回 status dict（同 roster_watch.tick 的口径，便于统一日志）。
     """
     src = src or os.path.join(SRC_DIR, "企业微信客户添加记录*.xlsx")
-    ids = check_pending()
+    ids = pending_qwkh_ids()
     if not ids:
         return {"status": "idle"}
     # 找到源目录里最新的匹配文件

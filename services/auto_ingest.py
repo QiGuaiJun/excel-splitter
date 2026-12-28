@@ -23,17 +23,9 @@ import time
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-from api.paths_config import (
-    BASE_DIR,
-    MARKET_EXT_CONFIG_PATH,
-    get_govern_script,
-    get_local_config,
-    get_roster_root,
-)
+from api.paths_config import MARKET_EXT_CONFIG_PATH
 from services import srcpaths
 
-CFG_PATH = get_local_config()["paths"]["legacy_source_config"]
-GOVERN = get_govern_script()
 PY = sys.executable
 IMG_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
 SCAN_SECONDS = 5
@@ -152,25 +144,10 @@ def _fill_dept_from_market(rec):
 def paths():
     """从统一配置解析 (待录入目录, 已完成目录, 员工花名册.xlsx)。
 
-    认知审计 A7：花名册 src 路径收敛到 services/srcpaths（全仓唯一出处），
-    pending/done 是录入业务专属目录，srcpaths 不涵盖，仍从配置读取。
+    路径唯一来源：services/srcpaths（config/paths.json），不再自己读外部 JSON。
     """
-    root = get_roster_root()
-    in_sub, pending_name, done_sub = "人员信息录入", "已录入", "已完成"
-    try:
-        cfg = json.load(open(CFG_PATH, encoding="utf-8"))
-        root = cfg.get("根目录", root)
-        in_sub = cfg.get("录入根目录", in_sub)
-        pending_name = cfg.get("待录入目录", pending_name)
-        done_sub = cfg.get("已完成目录", done_sub)
-    except Exception:
-        pass
-    pending = os.path.join(root, in_sub, pending_name)
-    done = os.path.join(root, in_sub, done_sub)
-    # 花名册路径走唯一出处：与 srcpaths.source_path() 同一份 源目录配置.json，
-    # 主表/辅助表子目录优先、根目录兜底，行为与原手写解析一致。
-    src = srcpaths.source_path("员工花名册.xlsx", CFG_PATH)
-    return pending, done, src
+    pending, done = srcpaths.entry_dirs()
+    return pending, done, srcpaths.roster_source()
 
 
 def _state_file(pending):
@@ -196,36 +173,17 @@ def _fingerprint(path):
     return "%d_%d" % (st.st_size, int(st.st_mtime))
 
 
-def load_state(pending):
-    try:
-        return json.load(open(_state_file(pending), encoding="utf-8"))
-    except Exception:
-        return {}
+def load_ingest_state(pending):
+    """读已录入目录的 .auto_ingest_state.json（统一经 services/json_state）。"""
+    from services.json_state import load_json
+    return load_json(_state_file(pending), {})
 
 
-def save_state(pending, state):
-    try:
-        os.makedirs(pending, exist_ok=True)
-        with open(_state_file(pending), "w", encoding="utf-8") as f:
-            json.dump(state, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        _log(pending, "保存状态失败: %s" % e)
-
-
-def _roster_rows(source):
-    """读花名册 xlsx[新版本]，行号 person_id（与 quick_write 一致），走高速读取引擎。"""
-    from services.fast_excel import read_rows_fast
-
-    raw = read_rows_fast(source, "新版本", min_row=1)
-    if not raw:
-        return []
-    hdr = list(raw[0])
-    rows = []
-    for i, r in enumerate(raw[1:], start=2):
-        d = {h: v for h, v in zip(hdr, r) if h}
-        d["id"] = i
-        rows.append(d)
-    return rows
+def save_ingest_state(pending, state):
+    """写已录入目录的 .auto_ingest_state.json（统一经 services/json_state）。"""
+    from services.json_state import save_json
+    if not save_json(_state_file(pending), state):
+        _log(pending, "保存状态失败")
 
 
 def build_change(rec, idx):
@@ -362,16 +320,9 @@ def _audit_quick_records(records, voucher_note=""):
 
 
 def _run_governance():
-    """跑一次治理（统一走独立子进程，重放判断记忆）。返回 (ok, msg)。"""
-    from services.roster_govern import trigger_governance, mark_governance_done
-    ok, msg = trigger_governance(GOVERN)
-    if ok:
-        try:
-            n = mark_governance_done()
-            return True, "%s；同步状态更新 %d 条" % (msg, n if n >= 0 else 0)
-        except Exception:
-            return True, msg
-    return False, "治理失败: " + msg
+    """跑一次治理（统一走 services.roster_govern.run_governance）。返回 (ok, msg)。"""
+    from services.roster_govern import run_governance
+    return run_governance("auto_ingest")
 
 
 def _finish_written_files(pending, done, written_pending, state, result):
@@ -396,7 +347,7 @@ def _finish_written_files(pending, done, written_pending, state, result):
         for fn in written_pending:
             state[fn]["error"] = msg
         result["failed"] += len(written_pending)
-    save_state(pending, state)
+    save_ingest_state(pending, state)
 
 
 def _plan_one_file(fn, state, source, pending, result, audit_records, roster_idx):
@@ -497,7 +448,7 @@ def _commit_plans(plans, state, pending, source, result, audit_records):
                                       "voucher": fn, "engine": rec.get("_engine", "")})
                 result["failed"] += 1
             _audit_quick_records(audit_records, voucher_note=r["backup_path"])
-            save_state(pending, state)
+            save_ingest_state(pending, state)
             return False
         result["written"] = len(changes)
         _log(pending, "写库成功 %d 条（备份 %s）" % (len(changes), r["backup_path"]))
@@ -515,7 +466,7 @@ def _commit_plans(plans, state, pending, source, result, audit_records):
     for fn, fp, rec, change in plans:
         state[fn]["phase"] = "written"
         state[fn]["status"] = "written"
-    save_state(pending, state)
+    save_ingest_state(pending, state)
     return True
 
 
@@ -533,7 +484,7 @@ def _finalize_plans(plans, state, pending, done, result, audit_records):
                                   "voucher": fn, "engine": rec.get("_engine", "")})
         result["failed"] += len(plans)
         _audit_quick_records(audit_records, voucher_note="治理失败")
-        save_state(pending, state)
+        save_ingest_state(pending, state)
         return
     # 全流程成功：一次性写全部明细
     _audit_quick_records(audit_records, voucher_note="自动录入完成")
@@ -551,10 +502,10 @@ def _finalize_plans(plans, state, pending, done, result, audit_records):
         except Exception as e:
             _log(pending, "移动失败 %s: %s" % (fn, e))
             state[fn]["error"] = "移动失败: %s" % e
-    save_state(pending, state)
+    save_ingest_state(pending, state)
 
 
-def tick():
+def auto_ingest_tick():
     """单轮扫描处理（编排器）。返回本轮结果 dict。
 
     认知审计 A1：原为 200 行 God function，现拆为 4 个阶段函数 + 编排。
@@ -565,7 +516,7 @@ def tick():
     if not os.path.isdir(pending):
         return result
     os.makedirs(done, exist_ok=True)
-    state = load_state(pending)
+    state = load_ingest_state(pending)
     files = [f for f in sorted(os.listdir(pending))
              if os.path.splitext(f)[1].lower() in IMG_EXT and not f.startswith("~$")]
     result["scanned"] = len(files)
@@ -591,7 +542,7 @@ def tick():
         # 有失败（识别/去重）也要留痕
         if audit_records:
             _audit_quick_records(audit_records, voucher_note="识别/去重阶段")
-        save_state(pending, state)
+        save_ingest_state(pending, state)
         return result
 
     # 批量写库 → 治理 → 移动
@@ -602,7 +553,8 @@ def tick():
 
 
 def _build_index(source):
-    idx = _roster_rows(source)
+    from services.source_reader import read_roster_rows
+    idx = read_roster_rows(source, with_row_id=True)
     by_phone, persons = {}, {}
     for r in idx:
         pid = r.get("id")
@@ -619,7 +571,7 @@ def loop(stop_event=None):
     _log(paths()[0], "自动录入监测已启动（每 %d 秒）" % SCAN_SECONDS)
     while stop_event is None or not stop_event.is_set():
         try:
-            r = tick()
+            r = auto_ingest_tick()
             STATE["last_tick"] = datetime.datetime.now().isoformat(timespec="seconds")
             STATE["last_result"] = r
             STATE["processed"] += r.get("moved", 0)
@@ -629,7 +581,7 @@ def loop(stop_event=None):
             # 这里等文件稳定后自动跑治理写库（复用同一线程，天然串行，不并发跑治理）。
             try:
                 from services import roster_watch
-                wr = roster_watch.tick()
+                wr = roster_watch.roster_watch_tick()
                 if wr.get("status") in ("governed", "governed_again", "failed"):
                     _log(paths()[0], "待治理自动处理: %s ids=%s %s" % (
                         wr.get("status"), wr.get("ids"), wr.get("error", "")))

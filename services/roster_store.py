@@ -185,7 +185,7 @@ def commit_changes(changes: list, source_path: str, map_to_headers_fn) -> dict:
         conn.close()
 
 
-def flush_to_excel(source_path: str) -> bool:
+def flush_buffer_to_excel(source_path: str) -> bool:
     """将 SQLite WAL 主库中的最新花名册原子投影回 .xlsx 文件。
 
     单 Sheet 工作簿使用 xlsxwriter constant_memory 写临时文件 + os.replace 原子替换

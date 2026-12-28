@@ -26,65 +26,39 @@ import pymysql
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-BASE_DIR = r"D:\工作\森宇\资源文件\人员花名册"
-# 统一源目录配置：子目录优先、根目录兜底（用户 2026-12-07 重新分类了文件夹）。
-# 配置在 D:\ProjectDevelopment\源目录配置.json，与 data-converter 共用。
-_SRC_CFG_PATH = r"D:\ProjectDevelopment\源目录配置.json"
-try:
-    _SRC_CFG = json.load(open(_SRC_CFG_PATH, encoding="utf-8"))
-    BASE_DIR = _SRC_CFG.get("根目录", BASE_DIR)
-    _SUB_MAIN = _SRC_CFG.get("主表目录", "")
-    _SUB_AUX = _SRC_CFG.get("辅助表目录", "")
-    _SUB_HR = _SRC_CFG.get("人事表目录", "")
-except Exception:
-    _SUB_MAIN = _SUB_AUX = _SUB_HR = ""
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from api.paths_config import get_mysql_config
+from services import srcpaths
+from services.source_reader import read_sheet_dicts
 
 # --source 指定的显式花名册路径（调用方如 services/roster_govern.trigger_governance
-# 会把「源文件路径」传进来）。为空时按配置解析，行为与历史一致。
+# 会把「源文件路径」传进来）。为空时按 config/paths.json 解析，行为与历史一致。
 _SOURCE_OVERRIDE = ""
 
 
 def _find_src(filename):
-    """按配置找源文件：主表/辅助表/人事表子目录优先，找不到回根目录。
-
-    filename 为员工花名册.xlsx 且调用方显式指定了 --source 时，优先用指定路径。
-    """
+    """按统一配置找源文件；员工花名册在显式 --source 时优先用指定路径。"""
     if _SOURCE_OVERRIDE and filename == "员工花名册.xlsx":
         return _SOURCE_OVERRIDE
-    dirs = [d for d in (_SUB_MAIN, _SUB_AUX, _SUB_HR) if d]
-    for d in dirs:
-        p = os.path.join(BASE_DIR, d, filename)
-        if os.path.exists(p):
-            return p
-    return os.path.join(BASE_DIR, filename)
-
-
-def _hr_date_key(path):
-    """人事表文件名日期排序键：健康顾问人事26.12.18.xlsx → (2026, 12, 18)。
-
-    不能按路径字符串排序：字符串里 "26.12.7" > "26.12.18"（'7' > '1'），
-    会把 12 月 7 日的旧表当成最新（2026-12-24 发现：最新 26.12.18 存在却一直在读 26.12.7）。
-    """
-    name = os.path.basename(path)
-    m = re.search(r"健康顾问人事(\d{2,4})\.(\d{1,2})\.(\d{1,2})", name)
-    if not m:
-        return (0, 0, 0, name)
-    y = int(m.group(1))
-    y = y + 2000 if y < 100 else y
-    return (y, int(m.group(2)), int(m.group(3)), name)
+    return srcpaths.find_source(filename)
 
 
 def _glob_hr():
-    """glob 人事表：人事表子目录优先，其次根目录；按文件名里的日期升序返回。"""
-    out = []
-    for d in (_SUB_HR, ""):
-        out.extend(glob.glob(os.path.join(BASE_DIR, d, "健康顾问人事*.xlsx")))
-    return sorted(set(out), key=_hr_date_key)
+    """人事表列表：统一走 services/srcpaths（按文件名日期升序，跳过 ~$ 锁文件）。"""
+    return srcpaths.hr_files()
 
 
-MW = dict(host="127.0.0.1", port=3306, user="root", password="123456",
-          database="memberworkbench", charset="utf8mb4")
-MKT = json.load(open(r"D:\ProjectDevelopment\excel-splitter\configs\市场映射-扩展.json", encoding="utf-8"))["部门映射"]
+def _hr_date_key(path):
+    """兼容别名；真实现在 services.srcpaths.hr_date_key。"""
+    return srcpaths.hr_date_key(path)
+
+
+MW = get_mysql_config()
+MKT = json.load(open(os.path.join(_REPO_ROOT, "configs", "市场映射-扩展.json"),
+                     encoding="utf-8"))["部门映射"]
 
 ROLE_CONSULTANT = {"兼职", "专职", "半专", "明兼"}
 
@@ -168,23 +142,8 @@ def norm_dept(raw):
 
 
 def load_xlsx(path, sheet, header_row=0):
-    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    if sheet not in wb.sheetnames:
-        wb.close()
-        return []
-    ws = wb[sheet]
-    rows, hdr = [], None
-    for i, row in enumerate(ws.iter_rows(values_only=True)):
-        if i < header_row:
-            continue
-        if hdr is None:
-            hdr = [str(c).strip() if c is not None else "" for c in row]
-            continue
-        d = {k: v for k, v in zip(hdr, row)}
-        if any(v not in (None, "") for v in d.values()):
-            rows.append(d)
-    wb.close()
-    return rows
+    """读取源 sheet → [{表头: 值}]；唯一实现在 services.source_reader（2026-12-28 阶段1）。"""
+    return read_sheet_dicts(path, sheet, header_row=header_row)
 
 
 # ---------------------------------------------------------------- 1. 底表
@@ -710,7 +669,6 @@ def main():
     # 快照反映"改造前"（含上一轮判断重放后的状态），改造后用 diff_and_log 算出净变化，
     # 把合并/状态/市场校正等所有字段级改动写进统一变更明细。日志写失败不影响治理本身。
     try:
-        sys.path.insert(0, r"D:\ProjectDevelopment\excel-splitter")
         from services import roster_audit as ra
         sid = ra.take_snapshot(source="治理前")
         bid = ra.start_batch(ra.SRC_GOVERN,
@@ -825,7 +783,6 @@ def main():
     # 重建会清空所有人工判断，这里把记忆表里的规则重新执行一遍（用户 m04034 要求）。
     # 与重建同事务：任何一步失败 → 整体 rollback → 旧主档仍在、新主档被撤销，不留半成品。
     try:
-        sys.path.insert(0, r"D:\ProjectDevelopment\excel-splitter")
         from services.person_decision import apply_decisions
         print()
         print("重放判断记忆...")

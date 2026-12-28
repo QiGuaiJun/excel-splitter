@@ -62,9 +62,11 @@ class TestMaskPhone:
         assert mask_phone("13812345678") == "138****5678"
 
     def test_not_11_digit_unchanged(self):
-        assert mask_phone("12345") == "12345"
+        # mask_phone 唯一实现在 services/masking.py（2026-12-28 去重）：
+        # 不足 7 位整体打星；None 原样返回 None
+        assert mask_phone("12345") == "*****"
         assert mask_phone("") == ""
-        assert mask_phone(None) == ""
+        assert mask_phone(None) is None
 
     def test_strips_whitespace(self):
         assert mask_phone(" 13812345678 ") == "138****5678"

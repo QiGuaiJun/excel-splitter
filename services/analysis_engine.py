@@ -3,6 +3,8 @@
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
+from services.masking import mask_phone  # noqa: F401 兼容旧导入；唯一实现在 masking.py
+
 
 # 产出列顺序：前 10 列固定不变，末尾追加「健康值/健康值原因」。
 OUTPUT_COLUMNS = [
@@ -35,14 +37,6 @@ def _reason_kind(reason):
     if "号码归属存疑" in s:
         return "号码归属存疑"
     return "其他"
-
-
-def mask_phone(p):
-    """手机号脱敏：前3位****后4位。"""
-    p = (p or "").strip()
-    if len(p) == 11:
-        return p[:3] + "****" + p[-4:]
-    return p
 
 
 def trim_amount(v):

@@ -151,7 +151,7 @@ def flush_to_excel(source_path):
         return {"ok": False, "backup_path": "", "error": "源文件正被占用写入，请稍后重试。"}
     try:
         backup = backup_source(source_path)
-        roster_store.flush_to_excel(source_path)
+        roster_store.flush_buffer_to_excel(source_path)
         return {"ok": True, "backup_path": backup, "error": ""}
     except Exception as e:
         return {"ok": False, "backup_path": "", "error": str(e)[:300]}
@@ -166,7 +166,7 @@ def _apply_changes_locked(changes, source_path, sync_excel=True):
     try:
         roster_store.commit_changes(changes, source_path, map_to_headers)
         if sync_excel:
-            roster_store.flush_to_excel(source_path)
+            roster_store.flush_buffer_to_excel(source_path)
         return {"ok": True, "backup_path": backup, "error": ""}
     except Exception as e:
         # 回滚失败不能掩盖原始错误

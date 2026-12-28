@@ -22,7 +22,7 @@ def env(tmp_path, monkeypatch):
     state = tmp_path / "state.json"
     calls = {"ids": [], "run": [], "mark": [], "run_result": None, "mark_result": 1}
 
-    monkeypatch.setattr(qwkh, "check_pending", lambda: list(calls["ids"]))
+    monkeypatch.setattr(qwkh, "pending_qwkh_ids", lambda: list(calls["ids"]))
     monkeypatch.setattr(qwkh, "run_batch",
                         lambda path=None, **kw: calls["run"].append(path) or calls["run_result"])
     monkeypatch.setattr(qwkh, "mark_qw_done", lambda: calls["mark"].append(1) or calls["mark_result"])

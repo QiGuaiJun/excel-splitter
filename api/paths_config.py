@@ -5,7 +5,7 @@
 外部数据目录与 MySQL 连接信息按优先级读取：
   1. 环境变量（MW_MYSQL_HOST / MW_MYSQL_PORT / MW_MYSQL_USER / MW_MYSQL_PASSWORD / MW_MYSQL_DB）
   2. config/local.json（本机私有配置，不入 Git）
-  3. 兼容旧版 源目录配置.json（如果存在）
+  3. 源目录路径唯一来源：仓库内 config/paths.json（services/srcpaths.py）
   4. config/local.example.json 中的默认值
 """
 import json
@@ -46,14 +46,13 @@ _DEFAULT_MYSQL = {
 }
 
 _DEFAULT_PATHS = {
-    "roster_root": r"D:\工作\森宇\资源文件\人员花名册",
+    # 源目录（花名册/人事表/会员数据）唯一来源是仓库内 config/paths.json（services/srcpaths.py），
+    # 这里只保留「本机显式覆盖」的空槽位，不再存第二份默认路径（2026-12-28 阶段1）。
+    "roster_root": "",
     "roster_file": "",
     "goods_dict_file": "",
-    "qwkh_dir": r"D:\工作\森宇\资源文件\会员数据导入\企业微信",
-    "legacy_source_config": r"D:\ProjectDevelopment\源目录配置.json",
+    "qwkh_dir": "",
     "govern_script": "",
-    # data-converter-tool 仓库根目录（监测服务 51978 与它自带的 watchdog 所在处）
-    "data_converter_dir": r"D:\ProjectDevelopment\data-converter-tool",
 }
 
 
@@ -103,40 +102,39 @@ def get_mysql_config() -> dict:
 
 
 def get_roster_root() -> str:
-    """花名册源目录根路径。"""
+    """花名册源目录根路径（唯一来源 config/paths.json，经 services/srcpaths）。"""
     paths = get_local_config()["paths"]
-    legacy = _read_json_safe(paths.get("legacy_source_config", ""))
-    if legacy.get("根目录"):
-        return legacy["根目录"]
-    return paths["roster_root"]
+    explicit = (paths.get("roster_root") or "").strip()
+    if explicit:
+        return explicit
+    return srcpaths.roster_root()
 
 
 def get_roster_file() -> str:
-    """定位 员工花名册.xlsx（优先显式配置，其次交给 services.srcpaths 解析）。"""
+    """定位 员工花名册.xlsx（优先 local.json 显式，其次 srcpaths 解析 config/paths.json）。"""
     paths = get_local_config()["paths"]
     explicit = (paths.get("roster_file") or "").strip()
     if explicit:
         return explicit
-    return srcpaths.roster_source(paths.get("legacy_source_config", ""))
+    return srcpaths.roster_source()
 
 
 def get_goods_dict_file() -> str:
-    """定位 商品分类字典表.xlsx（优先显式配置，其次交给 services.srcpaths 解析）。"""
+    """定位 商品分类字典表.xlsx（优先 local.json 显式，其次 srcpaths）。"""
     paths = get_local_config()["paths"]
     explicit = (paths.get("goods_dict_file") or "").strip()
     if explicit:
         return explicit
-    return srcpaths.source_path("商品分类字典表.xlsx",
-                                paths.get("legacy_source_config", ""))
+    return srcpaths.source_path("商品分类字典表.xlsx")
 
 
 def get_qwkh_dir() -> str:
-    """企业微信客户添加源目录（显式配置优先，其次 srcpaths 按会员数据导入根目录解析）。"""
+    """企业微信客户添加源目录（显式配置优先，其次 srcpaths 按 config/paths.json 解析）。"""
     paths = get_local_config()["paths"]
     explicit = (paths.get("qwkh_dir") or "").strip()
     if explicit:
         return explicit
-    return srcpaths.member_source("企业微信", paths.get("legacy_source_config", ""))
+    return srcpaths.qwkh_dir()
 
 
 def get_data_converter_dir() -> str:
@@ -149,7 +147,7 @@ def get_data_converter_dir() -> str:
     explicit = str(paths.get("data_converter_dir") or "").strip()
     if explicit:
         return explicit
-    return _DEFAULT_PATHS["data_converter_dir"]
+    return srcpaths.data_converter_dir()
 
 
 def get_govern_script() -> str:

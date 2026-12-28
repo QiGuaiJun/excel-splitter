@@ -27,7 +27,7 @@ def _cfg(tmp_path, **overrides):
 def test_paths_resolves_from_config(tmp_path, monkeypatch):
     """paths() 按配置拼出 pending/done/src 三个路径。"""
     root, cfg = _cfg(tmp_path)
-    monkeypatch.setattr(ai, "CFG_PATH", str(cfg))
+    monkeypatch.setattr(ai.srcpaths, "CONFIG_PATH", str(cfg))
     pending, done, src = ai.paths()
     assert pending.endswith("人员信息录入\\已录入") or pending.endswith("人员信息录入/已录入")
     assert done.endswith("人员信息输入".replace("输入", "录入")) or "已完成" in done
@@ -37,7 +37,7 @@ def test_paths_resolves_from_config(tmp_path, monkeypatch):
 def test_paths_src_falls_back_to_root_when_main_subdir_missing(tmp_path, monkeypatch):
     """主表目录不存在时，src 回落到根目录下的 员工花名册.xlsx。"""
     root, cfg = _cfg(tmp_path)
-    monkeypatch.setattr(ai, "CFG_PATH", str(cfg))
+    monkeypatch.setattr(ai.srcpaths, "CONFIG_PATH", str(cfg))
     # 不创建 花名册主表 子目录 → src 应回落根目录
     _, _, src = ai.paths()
     assert src.endswith("员工花名册.xlsx")
@@ -47,7 +47,7 @@ def test_paths_src_falls_back_to_root_when_main_subdir_missing(tmp_path, monkeyp
 def test_paths_uses_main_subdir_when_roster_exists(tmp_path, monkeypatch):
     """主表目录下的花名册文件存在时，src 用它。"""
     root, cfg = _cfg(tmp_path)
-    monkeypatch.setattr(ai, "CFG_PATH", str(cfg))
+    monkeypatch.setattr(ai.srcpaths, "CONFIG_PATH", str(cfg))
     main = root / "花名册主表"
     main.mkdir(parents=True)
     (main / "员工花名册.xlsx").write_bytes(b"fake")

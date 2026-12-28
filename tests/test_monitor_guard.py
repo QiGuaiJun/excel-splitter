@@ -74,7 +74,7 @@ def test_tick_alive_does_not_spawn(monkeypatch):
     monkeypatch.setattr(mg, "probe", lambda: True)
     monkeypatch.setattr(mg, "port_open", lambda: False)
     monkeypatch.setattr(mg, "spawn_watchdog", lambda root: calls.append(root) or 1)
-    out = mg.tick(root="D:/x", now=1000.0)
+    out = mg.monitor_guard_tick(root="D:/x", now=1000.0)
     assert out["status"] == "alive"
     assert calls == []
 
@@ -84,7 +84,7 @@ def test_tick_port_busy_never_spawns(monkeypatch):
     monkeypatch.setattr(mg, "probe", lambda: False)
     monkeypatch.setattr(mg, "port_open", lambda: True)
     monkeypatch.setattr(mg, "spawn_watchdog", lambda root: calls.append(root) or 1)
-    out = mg.tick(root="D:/x", now=1000.0)
+    out = mg.monitor_guard_tick(root="D:/x", now=1000.0)
     assert out["status"] == "port_busy"
     assert calls == []
 
@@ -96,17 +96,17 @@ def test_tick_spawns_when_down_and_throttles(monkeypatch, tmp_path):
     monkeypatch.setattr(mg, "spawn_watchdog", lambda root: calls.append(root) or 4321)
     monkeypatch.setattr(mg, "_log", lambda msg: None)
 
-    out = mg.tick(root=str(tmp_path), now=1000.0)
+    out = mg.monitor_guard_tick(root=str(tmp_path), now=1000.0)
     assert out == {"status": "spawned", "pid": 4321}
     assert calls == [str(tmp_path)]
 
     # 节流窗口内不重复拉起
-    out2 = mg.tick(root=str(tmp_path), now=1030.0)
+    out2 = mg.monitor_guard_tick(root=str(tmp_path), now=1030.0)
     assert out2["status"] == "throttled"
     assert len(calls) == 1
 
     # 超过节流窗口后允许再试（watchdog 自己有互斥体，多拉一次无副作用）
-    out3 = mg.tick(root=str(tmp_path), now=1000.0 + mg.RETRY_SECONDS + 1)
+    out3 = mg.monitor_guard_tick(root=str(tmp_path), now=1000.0 + mg.RETRY_SECONDS + 1)
     assert out3["status"] == "spawned"
     assert len(calls) == 2
 
@@ -116,7 +116,7 @@ def test_tick_missing_root_and_spawn_failure_are_contained(monkeypatch, tmp_path
     monkeypatch.setattr(mg, "port_open", lambda: False)
     monkeypatch.setattr(mg, "_log", lambda msg: None)
 
-    out = mg.tick(root=str(tmp_path / "missing"), now=1000.0)
+    out = mg.monitor_guard_tick(root=str(tmp_path / "missing"), now=1000.0)
     assert out["status"] == "missing_root"
     assert out["root"] == str(tmp_path / "missing")
 
@@ -126,7 +126,7 @@ def test_tick_missing_root_and_spawn_failure_are_contained(monkeypatch, tmp_path
         raise FileNotFoundError("no watchdog")
 
     monkeypatch.setattr(mg, "spawn_watchdog", boom)
-    out2 = mg.tick(root=str(tmp_path), now=1000.0)
+    out2 = mg.monitor_guard_tick(root=str(tmp_path), now=1000.0)
     assert out2["status"] == "spawn_failed"
     assert "no watchdog" in out2["error"]
 

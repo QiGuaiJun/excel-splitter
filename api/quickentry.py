@@ -6,33 +6,18 @@
 import os, subprocess, sys, tempfile
 from flask import Blueprint, jsonify, request
 
-from api.paths_config import BASE_DIR, get_govern_script
-from services import image_recognizer, ollama_client, quick_extract, quick_match, quick_ocr, quick_write
+from services import (image_recognizer, ollama_client, quick_extract, quick_match, quick_ocr,
+                      quick_write, source_reader)
 from services import srcpaths
-from services.roster_govern import mark_governance_done  # 认知审计 A5：下沉到 services，此处重导出兼容
+from services.roster_govern import mark_governance_done, run_governance  # mark_governance_done 重导出兼容旧测试
 
 bp = Blueprint("quickentry", __name__)
 # 治理脚本与源文件路径都走唯一出处：GOVERN 由 paths_config 解析（最终指向
 # scripts/govern_person.py），SOURCE 由 services/srcpaths 解析。
 # 以前 quickentry 与 roster_watch 各有一份 _source_path() 副本，只差一行 import，
 # 是「同一信息多个出处」的典型，已删除（2026-12-11）。
-GOVERN = get_govern_script()
 PY = sys.executable
 SOURCE = srcpaths.roster_source()
-
-
-def _roster_rows():
-    import openpyxl
-    wb = openpyxl.load_workbook(SOURCE, read_only=True, data_only=True)
-    ws = wb["新版本"]
-    hdr = [c.value for c in ws[1]]
-    rows = []
-    for i, r in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
-        d = {h: v for h, v in zip(hdr, r) if h}
-        d["id"] = i          # xlsx 行号 = 界面 person_id
-        rows.append(d)
-    wb.close()
-    return rows
 
 
 def build_preview(recs, idx):
@@ -85,7 +70,7 @@ def recognize():
     f = request.files.get("file")
     if not f:
         return jsonify({"ok": False, "msg": "缺少文件"}), 400
-    idx = quick_match.build_roster_index(_roster_rows())
+    idx = quick_match.build_roster_index(source_reader.read_roster_rows(SOURCE, with_row_id=True))
     ext = os.path.splitext(f.filename)[1].lower()
     path = None
     engine = ""
@@ -113,13 +98,8 @@ def confirm():
     r = quick_write.apply_changes(changes, SOURCE)
     gov = "skipped"
     if r["ok"]:
-        from services.roster_govern import trigger_governance
-        ok_gov, msg_gov = trigger_governance(GOVERN, source_path=SOURCE)
-        gov = "ok" if ok_gov else "fail: " + msg_gov
-        if ok_gov:
-            n = mark_governance_done()
-            if n >= 0:
-                gov += "；同步状态已更新 %d 条" % n
+        ok_gov, msg_gov = run_governance("quickentry", source_path=SOURCE)
+        gov = ("ok:" + msg_gov) if ok_gov else ("fail: " + msg_gov)
     return jsonify({"ok": r["ok"], "data": {
         "backup_path": r["backup_path"], "governance": gov, "error": r["error"],
     }})

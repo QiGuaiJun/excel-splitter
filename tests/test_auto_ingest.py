@@ -119,9 +119,9 @@ def test_failed_state_not_retried_same_fingerprint(tmp_path, monkeypatch):
     # 指纹没变：识别函数不应被调用
     called = []
     monkeypatch.setattr(auto_ingest, "_recognize", lambda p: called.append(p) or (None, "x"))
-    r = auto_ingest.tick() if False else None  # 不跑真 tick（会治理），只验证判断分支
+    r = auto_ingest.auto_ingest_tick() if False else None  # 不跑真 tick（会治理），只验证判断分支
     # 直接验证 state 判定逻辑
-    st = auto_ingest.load_state(str(tmp_path))
+    st = auto_ingest.load_ingest_state(str(tmp_path))
     assert st["a.png"]["status"] == "failed" and st["a.png"]["fp"] == fp
     assert auto_ingest._fingerprint(str(img)) == fp   # 没改动
     img.write_bytes(b"abcd")  # 改动 → 指纹变

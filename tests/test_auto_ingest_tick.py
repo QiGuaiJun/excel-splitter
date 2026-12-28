@@ -69,7 +69,7 @@ def stubs(monkeypatch):
 def test_tick_no_files(tmp_path, monkeypatch, stubs):
     """空目录 → 全 0，不触发任何识别/治理。"""
     pending, done, source = _setup(tmp_path, monkeypatch)
-    r = ai.tick()
+    r = ai.auto_ingest_tick()
     assert r == {"scanned": 0, "written": 0, "moved": 0, "failed": 0, "skipped": 0}
     assert not stubs["recognize"] and not stubs["govern"]
 
@@ -78,7 +78,7 @@ def test_tick_new_person_full_flow(tmp_path, monkeypatch, stubs):
     """新人：识别→写库→治理→移动→状态清空，一批只治理一次。"""
     pending, done, source = _setup(tmp_path, monkeypatch)
     _img(pending)
-    r = ai.tick()
+    r = ai.auto_ingest_tick()
     assert r["scanned"] == 1 and r["written"] == 1 and r["moved"] == 1
     assert r["failed"] == 0
     assert len(stubs["govern"]) == 1, "一批只治理一次"
@@ -96,10 +96,10 @@ def test_tick_recognize_failure_marked_failed(tmp_path, monkeypatch, stubs):
     pending, done, source = _setup(tmp_path, monkeypatch)
     _img(pending)
     monkeypatch.setattr(ai, "_recognize", lambda p: (None, "OCR 失败", "RapidOCR"))
-    r = ai.tick()
+    r = ai.auto_ingest_tick()
     assert r["failed"] == 1 and r["written"] == 0 and r["moved"] == 0
     assert not stubs["write"] and not stubs["govern"]
-    st = ai.load_state(str(pending))
+    st = ai.load_ingest_state(str(pending))
     assert st["a.png"]["status"] == "failed" and "OCR 失败" in st["a.png"]["error"]
     assert list(pending.glob("*.png")), "失败文件留原地"
 
@@ -116,10 +116,10 @@ def test_tick_conflict_deferred(tmp_path, monkeypatch, stubs):
         "by_phone": {"13900000001": 2},
         "persons": {2: {"员工姓名": "黄馨漪", "岗位编码": "P999", "门店编码": "T001"}},
     })
-    r = ai.tick()
+    r = ai.auto_ingest_tick()
     assert r["failed"] == 1 and r["written"] == 0 and r["moved"] == 0
     assert not stubs["write"] and not stubs["govern"]
-    st = ai.load_state(str(pending))
+    st = ai.load_ingest_state(str(pending))
     assert st["a.png"]["status"] == "conflict"
     assert st["a.png"]["conflict_snapshot"]["岗位编码"] == "P999"
 
@@ -137,7 +137,7 @@ def test_tick_conflict_snapshot_unchanged_skipped(tmp_path, monkeypatch, stubs):
     monkeypatch.setattr(ai, "_build_index", lambda s: {
         "by_phone": {}, "persons": {2: {"岗位编码": "P999"}},
     })
-    r = ai.tick()
+    r = ai.auto_ingest_tick()
     assert r["skipped"] == 1 and not stubs["recognize"] and not stubs["audit"]
 
 
@@ -151,7 +151,7 @@ def test_tick_written_phase_retry_governance(tmp_path, monkeypatch, stubs):
         "a.png": {"status": "written", "phase": "written", "fp": fp,
                   "label": "黄馨漪", "rec": {"部门": "综合管培生部"}},
     }, ensure_ascii=False), encoding="utf-8")
-    r = ai.tick()
+    r = ai.auto_ingest_tick()
     assert r["moved"] == 1 and r["written"] == 0
     assert len(stubs["govern"]) == 1
     assert not stubs["recognize"] and not stubs["write"], "不应重复识别/写库"

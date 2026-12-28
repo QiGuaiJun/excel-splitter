@@ -71,7 +71,7 @@ def find_phones_in_row(row):
     return found
 
 
-def _load_roster(cur):
+def _load_roster_for_relation(cur):
     """手机号 → 花名册记录（与 api.analysis._load_roster 同口径）。
 
     只加载匹配所需字段；未裁决冲突（待裁决=1）计入冲突标记，
@@ -109,7 +109,7 @@ def _load_roster(cur):
     return roster
 
 
-def _load_ticket(cur, alias=None):
+def _load_ticket_for_relation(cur, alias=None):
     """手机号 → 小票记录（与 api.analysis._load_ticket 同口径）。"""
     if alias is None:
         alias = {}
@@ -231,8 +231,8 @@ def match_phones(phones):
             # 剩余未命中号 → 花名册 / 小票
             missing = [p for p in uniq if p not in result]
             if missing:
-                roster = _load_roster(cur)
-                ticket = _load_ticket(cur)
+                roster = _load_roster_for_relation(cur)
+                ticket = _load_ticket_for_relation(cur)
                 roster_by_name = defaultdict(list)
                 dept_by_name = {}
                 status_by_name = defaultdict(set)

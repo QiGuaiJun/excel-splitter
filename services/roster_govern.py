@@ -136,6 +136,27 @@ def trigger_governance(script_path: str | None = None,
     return False, "治理失败(退出码 %s)：%s" % (p.returncode, detail)
 
 
+def run_governance(trigger: str, source_path: str | None = None,
+                   mark: bool = True) -> tuple[bool, str]:
+    """唯一业务治理入口（2026-12-28 阶段1 统一）。
+
+    quickentry / auto_ingest / roster_watch 只准调用本函数：
+      1) trigger_governance() 跑 scripts/govern_person.py --write（子进程 + 兜底）；
+      2) mark=True 时把 花名册/人事表 的「待治理」log_sync 翻成「成功」。
+    roster_watch 需要自己维护指纹状态机，传 mark=False 后自行调 mark_governance_done。
+    """
+    ok, msg = trigger_governance(source_path=source_path)
+    if not ok:
+        return False, "治理失败: " + msg
+    if mark:
+        try:
+            n = mark_governance_done()
+            if n >= 0:
+                msg = "%s；同步状态更新 %d 条（%s）" % (msg, n, trigger)
+        except Exception:
+            pass
+    return True, msg
+
 def main():
     import argparse
     if hasattr(sys.stdout, "reconfigure"):

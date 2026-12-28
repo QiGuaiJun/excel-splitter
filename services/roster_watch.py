@@ -17,13 +17,12 @@ import os
 import subprocess
 import sys
 
-from api.paths_config import ROSTER_WATCH_STATE_FILE, get_govern_script
+from api.paths_config import ROSTER_WATCH_STATE_FILE
 from db.memberworkbench import get_mw_connection
 from services import srcpaths
 
 sys.stdout.reconfigure(encoding="utf-8")
 
-GOVERN = get_govern_script()
 PY = sys.executable
 STABLE_SECONDS = 30
 STATE_FILE = ROSTER_WATCH_STATE_FILE
@@ -33,7 +32,7 @@ def _conn():
     return get_mw_connection(use_dict=True)
 
 
-def check_pending():
+def pending_governance_ids():
     """返回待治理的 log_sync id 列表（花名册/人事表）。"""
     try:
         c = _conn()
@@ -59,10 +58,10 @@ def _is_stable(src, now=None):
         return False
 
 
-def run_governance():
-    """跑一次治理（统一走独立子进程，重放判断记忆）。返回 (ok, msg)。"""
-    from services.roster_govern import trigger_governance
-    return trigger_governance(GOVERN)
+def _run_watch_governance():
+    """跑一次治理（统一入口 services.roster_govern.run_governance，mark 由本模块状态机处理）。"""
+    from services.roster_govern import run_governance as _run
+    return _run("roster_watch", mark=False)
 
 
 def mark_done():
@@ -89,32 +88,27 @@ def log_batch(ids, msg):
         pass
 
 
-def load_state(path=None):
-    path = path or STATE_FILE
-    try:
-        return json.load(open(path, encoding="utf-8"))
-    except Exception:
-        return {}
+def load_watch_state(path=None):
+    """读待治理状态机 JSON（统一经 services/json_state）。"""
+    from services.json_state import load_json
+    return load_json(path or STATE_FILE, {})
 
 
-def save_state(st, path=None):
-    path = path or STATE_FILE
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        json.dump(st, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-    except Exception:
-        pass
+def save_watch_state(st, path=None):
+    """写待治理状态机 JSON（统一经 services/json_state）。"""
+    from services.json_state import save_json
+    return save_json(path or STATE_FILE, st)
 
 
-def tick(src=None, state_path=None, now=None):
+def roster_watch_tick(src=None, state_path=None, now=None):
     """单轮。src/state_path/now 可注入（测试用）。返回 status dict。"""
     src = src or srcpaths.roster_source()
     now = now if now is not None else datetime.datetime.now().timestamp()
-    ids = check_pending()
+    ids = pending_governance_ids()
     if not ids:
         return {"status": "idle"}
 
-    st = load_state(state_path)
+    st = load_watch_state(state_path)
     fp = "|".join(str(i) for i in ids)
 
     # 治理成功但翻状态失败：同一指纹下一轮只补翻状态，不重跑治理
@@ -122,7 +116,7 @@ def tick(src=None, state_path=None, now=None):
         n = mark_done()
         if n >= 0:
             st["mark_pending"] = False
-            save_state(st, state_path)
+            save_watch_state(st, state_path)
             log_batch(ids, "待治理自动处理：补翻同步状态 %d 条" % n)
         return {"status": "governed_again", "ids": ids}
 
@@ -132,16 +126,16 @@ def tick(src=None, state_path=None, now=None):
     if not _is_stable(src, now):
         return {"status": "waiting", "ids": ids}
 
-    ok, msg = run_governance()
+    ok, msg = _run_watch_governance()
     if not ok:
         if st.get("failed_fp") != fp:
             log_batch(ids, "待治理自动处理失败：%s" % msg)
             st["failed_fp"] = fp
-            save_state(st, state_path)
+            save_watch_state(st, state_path)
         return {"status": "failed", "ids": ids, "error": msg}
 
     n = mark_done()
     st = {"governed_fp": fp, "mark_pending": n < 0}
-    save_state(st, state_path)
+    save_watch_state(st, state_path)
     log_batch(ids, "待治理自动处理：治理成功，同步状态更新 %d 条" % (n if n >= 0 else 0))
     return {"status": "governed", "ids": ids, "marked": n}

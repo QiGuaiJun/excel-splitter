@@ -128,7 +128,7 @@ def spawn_watchdog(root: str) -> int:
     return proc.pid
 
 
-def tick(root: str = None, now: float = None) -> dict:
+def monitor_guard_tick(root: str = None, now: float = None) -> dict:
     """单轮守护。返回状态 dict，绝不抛异常给后台线程。"""
     global _last_attempt
     now = time.time() if now is None else now
@@ -160,7 +160,7 @@ def tick(root: str = None, now: float = None) -> dict:
 def _loop(stop_event=None) -> None:
     _log("数据源监测守护已启动（每 %d 秒探测 %s:%d）" % (CHECK_SECONDS, HOST, PORT))
     while stop_event is None or not stop_event.is_set():
-        tick()
+        monitor_guard_tick()
         if stop_event is not None:
             stop_event.wait(CHECK_SECONDS)
         else:
