@@ -78,9 +78,9 @@
       el.innerHTML = `<div class="an-empty">暂无分析任务</div>`;
       return;
     }
-    const IC_QW = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M4 6.5A3.5 3.5 0 017.5 3h9A3.5 3.5 0 0120 6.5v6A3.5 3.5 0 0116.5 16H10l-4.2 3.2A.8.8 0 014.5 18.5V16A3.5 3.5 0 014 14.2v-7.7z" fill="#fff" fill-opacity=".22" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><circle cx="9.2" cy="9.5" r="1.2" fill="#fff"/><circle cx="12.5" cy="9.5" r="1.2" fill="#fff"/><circle cx="15.8" cy="9.5" r="1.2" fill="#fff"/></svg>`;
-    const IC_OK = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><circle cx="6.5" cy="12" r="3.2" fill="#fff" fill-opacity=".28" stroke="#fff" stroke-width="1.6"/><circle cx="17.5" cy="6.5" r="2.8" fill="#fff" fill-opacity=".28" stroke="#fff" stroke-width="1.6"/><circle cx="17.5" cy="17.5" r="2.8" fill="#fff" fill-opacity=".28" stroke="#fff" stroke-width="1.6"/><path d="M9.4 10.6l5.5-2.8M9.4 13.4l5.5 2.8" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="6.5" cy="12" r="1.1" fill="#fff"/></svg>`;
-    const IC_BAR = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><rect x="4" y="13" width="4.2" height="7" rx="1.4" fill="#fff" fill-opacity=".42"/><rect x="9.9" y="8.5" width="4.2" height="11.5" rx="1.4" fill="#fff" fill-opacity=".72"/><rect x="15.8" y="4.5" width="4.2" height="15.5" rx="1.4" fill="#fff"/><path d="M5 10.2l4.8-3.6 3.5 1.8 5.2-4.4" stroke="#a5f3fc" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const IC_QW = `<img src="/static/icons/qwkh.png" alt="企微客户添加">`;
+    const IC_OK = `<img src="/static/icons/okrel.png" alt="一键关系">`;
+    const IC_BAR = `<img src="/static/icons/jfqjg.png" alt="积分加钱购">`;
     const IC_PLAY = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4l14 8-14 8V4z"/></svg>`;
     const IC_DL = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
     el.innerHTML = A.tasks.map(t=>{
