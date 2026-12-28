@@ -85,10 +85,11 @@ py -3 -m pytest tests/ -q
 ### 必读（按顺序）
 1. 本 README
 2. [`docs/工作逻辑-完整版.md`](docs/工作逻辑-完整版.md) — 业务全景、术语与判据（§0/2/3/6/7/9）
-3. `app.py` — 入口与蓝图注册（:24-46）
-4. `api/paths_config.py` + `services/srcpaths.py` — 配置与路径唯一出处
-5. `db/memberworkbench_schema.sql` — 真实表结构
-6. `docs/superpowers/plans/2026-12-08-qwkh-analysis.md` — 理解 qwkh 业务的最好一份
+3. [`docs/数据流.md`](docs/数据流.md) — 3 个进程、源文件→表、状态机一页图（2026-12-28 新增）
+4. `app.py` — 入口与蓝图注册（:24-46）
+5. `config/paths.json` + `services/srcpaths.py` + `services/source_reader.py` — 路径与源文件解析唯一出处
+6. `db/memberworkbench_schema.sql` — 真实表结构
+7. `docs/superpowers/plans/2026-12-08-qwkh-analysis.md` — 理解 qwkh 业务的最好一份
 
 ### 按需读
 - [`docs/术语与隐式约定速查.md`](docs/术语与隐式约定速查.md) — 缩写黑话（qwkh/jfqjg/ods…）与 Excel 隐式约定的唯一词典，读到不懂的词先查这里
