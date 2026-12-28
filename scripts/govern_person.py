@@ -643,6 +643,39 @@ def build():
     return persons, conflicts, stat, fail_dept, hr_name
 
 
+BAK_KEEP_RECENT = 2  # *_bak_ 备份表保留最近 N 次；更早的在治理成功后清理
+
+
+def prune_old_bak_tables(cur, database, keep=BAK_KEEP_RECENT):
+    """清理历史治理备份表：只保留最近 keep 个时间戳的 *_bak_，其余 DROP。
+
+    回滚只用得到本次 stamp（见 main() 异常恢复段），更早的备份永远不会被代码读取；
+    不清理会每次治理新增 3 张表、无限堆积（2026-12-28 审计：129 张备份占了 207MB）。
+    返回被 DROP 的表名列表（按字母序）。
+    """
+    cur.execute(
+        "SELECT TABLE_NAME FROM information_schema.tables "
+        "WHERE table_schema=%s AND ("
+        "TABLE_NAME REGEXP '^dim_person_bak_[0-9_]+$' OR "
+        "TABLE_NAME REGEXP '^dim_person_phone_bak_[0-9_]+$' OR "
+        "TABLE_NAME REGEXP '^dim_person_conflict_bak_[0-9_]+$')",
+        (database,))
+    rows = cur.fetchall() or []
+    tables = []
+    for row in rows:
+        name = row["TABLE_NAME"] if isinstance(row, dict) else row[0]
+        tables.append(name)
+    stamps = {t.split("_bak_", 1)[1] for t in tables}
+    keep_set = set(sorted(stamps, reverse=True)[:max(int(keep), 1)])
+    dropped = []
+    for name in sorted(tables):
+        if name.split("_bak_", 1)[1] in keep_set:
+            continue
+        cur.execute("DROP TABLE IF EXISTS `%s`" % name)
+        dropped.append(name)
+    return dropped
+
+
 def main():
     global _SOURCE_OVERRIDE
     ap = argparse.ArgumentParser()
@@ -836,6 +869,20 @@ def main():
             print("  [警告] 变更追踪写入失败（不影响治理结果）：%s" % exc)
             if bid:
                 ra.end_batch(bid, status=ra.ST_PART, summary="变更追踪写入失败")
+
+    # ---------------- 清理历史备份表：只保留最近 BAK_KEEP_RECENT 次（2026-12-28）
+    # 放在最后且独立连接/异常吞掉：清理失败不能影响已经成功的治理结果。
+    try:
+        conn2 = pymysql.connect(**MW, autocommit=True, cursorclass=pymysql.cursors.DictCursor)
+        try:
+            with conn2.cursor() as pcur:
+                dropped = prune_old_bak_tables(pcur, MW["database"])
+            if dropped:
+                print("  清理历史备份表 %d 张（保留最近 %d 次 *_bak_）" % (len(dropped), BAK_KEEP_RECENT))
+        finally:
+            conn2.close()
+    except Exception as exc:
+        print("  [警告] 清理历史备份表失败（不影响治理结果）：%s" % exc)
 
 
 if __name__ == "__main__":
