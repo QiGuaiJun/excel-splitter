@@ -21,7 +21,44 @@ SOURCE = srcpaths.roster_source()
 
 
 def build_preview(recs, idx):
-    return [{"rec": r, **quick_match.match_record(r, idx)} for r in recs]
+    """识别记录 → 匹配预览。部门空但有市场时先归一到所在部门（与自动录入同一口径）。"""
+    from services.auto_ingest import _fill_dept_from_market
+    out = []
+    for r in recs:
+        rr = _fill_dept_from_market(r or {})
+        out.append({"rec": rr, **quick_match.match_record(rr, idx)})
+    return out
+
+
+def _audit_manual(preview, ok, error, engine=""):
+    """手动快速录入写统一变更追踪（批次来源=快速录入），与自动录入同表同格式。"""
+    if not preview:
+        return
+    recs = []
+    for p in preview:
+        action = p.get("action") or ""
+        if action == "MISSING":
+            continue
+        rec = p.get("rec") or {}
+        new = p.get("new") or {}
+        old_row = p.get("old") or {}
+        # 无变化的 UPDATE 不写审计，避免噪声
+        if action != "NEW" and not new:
+            continue
+        old = {k: old_row.get(k, "") for k in new}
+        recs.append({
+            "name": rec.get("姓名", ""), "phone": rec.get("手机号", ""),
+            "action": action, "new": new, "old": old,
+            "result": "成功" if ok else "失败",
+            "fail_reason": "" if ok else ("入库失败: " + str(error or "")[:200]),
+            "voucher": "手动快速录入", "engine": engine or "",
+        })
+    if not recs:
+        return
+    from services import auto_ingest
+    # _audit_quick_records 内部已吞异常（日志失败不阻断入库），这里不重复静默 except
+    auto_ingest._audit_quick_records(
+        recs, voucher_note="手动快速录入" + (("；引擎:%s" % engine) if engine else ""))
 
 
 @bp.route("/quickentry/auto-status", methods=["GET"])
@@ -35,11 +72,22 @@ def auto_status():
                     if os.path.splitext(f)[1].lower() in auto_ingest.IMG_EXT]
         except Exception:
             return []
+    imgs = _imgs(pending)
+    state = auto_ingest.load_ingest_state(pending)
+    pending_files = []
+    for fn in sorted(imgs):
+        st = state.get(fn) or {}
+        pending_files.append({
+            "file": fn, "status": st.get("status", ""),
+            "error": st.get("error", ""), "label": st.get("label", ""),
+            "retry_at": st.get("retry_at", 0),
+        })
     return jsonify({"ok": True, "data": {
         **auto_ingest.STATE,
         "pending_dir": pending, "done_dir": done,
-        "pending_count": len(_imgs(pending)),
+        "pending_count": len(imgs),
         "done_count": len(_imgs(done)),
+        "pending_files": pending_files,
     }})
 
 
@@ -93,13 +141,81 @@ def recognize():
 
 @bp.route("/quickentry/confirm", methods=["POST"])
 def confirm():
+    """确认入库。
+
+    优先接收前端编辑后的 `records`（识别字段短名），在后端重新 normalize + 匹配，
+    不再信任前端提交的旧 `new/action` —— 原来前端改输入框只更新 rec、提交的仍是
+    匹配阶段的 p.new，人工修正永远写不进去（2026-12-28 修复）。兼容旧 `changes` 入参。
+
+    姓名/编码与主档不一致时返回 `need_confirm=true` + 冲突明细；前端二次确认后带
+    `force=true` 再提交才覆盖主档。
+    """
     data = request.get_json(force=True, silent=True) or {}
-    changes = data.get("changes", [])
-    r = quick_write.apply_changes(changes, SOURCE)
+    engine = str(data.get("engine") or "").strip()[:32]
+    force = bool(data.get("force"))
+    records = data.get("records")
+    preview = []
+    if isinstance(records, list):
+        idx = quick_match.build_roster_index(source_reader.read_roster_rows(SOURCE, with_row_id=True))
+        norm = [quick_extract.normalize_record(r or {}) for r in records]
+        missing = ["第%d条缺：%s" % (i + 1, "、".join(r["missing"]))
+                   for i, r in enumerate(norm) if r.get("missing")]
+        if missing:
+            msg = "请先补全姓名/手机号：" + "；".join(missing)
+            return jsonify({"ok": False, "msg": msg, "data": {"error": msg}}), 400
+        preview = build_preview(norm, idx)
+
+        conflicts = []
+        for i, p in enumerate(preview):
+            pid = p.get("person_id")
+            if not pid or p.get("action") not in ("UPDATE", "NEED_CHECK"):
+                continue
+            person = idx["persons"].get(pid, {})
+            from services.auto_ingest import detect_code_conflict, detect_name_conflict
+            cs = detect_name_conflict(p["rec"], person) + detect_code_conflict(p["rec"], person)
+            if cs:
+                conflicts.append({"index": i, "name": (p["rec"].get("姓名") or ""),
+                                  "phone": (p["rec"].get("手机号") or ""),
+                                  "conflicts": cs})
+        if conflicts and not force:
+            lines = []
+            for c in conflicts:
+                lines.append("第%d条 %s：%s" % (
+                    c["index"] + 1, c["name"] or c["phone"],
+                    "；".join("%s 截图=%s 主档=%s" % (x["字段"], x["截图值"], x["主档值"])
+                             for x in c["conflicts"])))
+            msg = "与主档不一致，确认后才会覆盖：" + " / ".join(lines)
+            return jsonify({"ok": False, "need_confirm": True, "msg": msg,
+                            "data": {"conflicts": conflicts, "error": msg}}), 409
+
+        effective = []
+        for p in preview:
+            if p.get("action") == "MISSING":
+                continue
+            if p.get("action") != "NEW" and not (p.get("new") or {}):
+                continue   # 无变化，不写库、不触发治理
+            effective.append({
+                "action": p["action"], "person_id": p.get("person_id"),
+                "new": p.get("new") or {},
+                "员工姓名": (p["rec"].get("姓名") or ""),
+                "手机号": (p["rec"].get("手机号") or ""),
+            })
+    else:
+        effective = data.get("changes", [])
+
+    if not effective:
+        return jsonify({"ok": True, "data": {
+            "backup_path": "", "governance": "无变化，跳过写入与治理", "error": ""}})
+
+    r = quick_write.apply_changes(effective, SOURCE)
     gov = "skipped"
+    gov_ok = True
     if r["ok"]:
         ok_gov, msg_gov = run_governance("quickentry", source_path=SOURCE)
         gov = ("ok:" + msg_gov) if ok_gov else ("fail: " + msg_gov)
+        gov_ok = ok_gov
+    _audit_manual(preview, bool(r["ok"] and gov_ok),
+                  r.get("error") or ("" if gov_ok else gov), engine)
     return jsonify({"ok": r["ok"], "data": {
         "backup_path": r["backup_path"], "governance": gov, "error": r["error"],
     }})

@@ -168,3 +168,27 @@ def test_market_change_to_other_standard_market_updates_dept():
     rec = {"姓名": "韩红岩", "手机号": "15252225628", "市场": "杭州OTC部市区", "missing": []}
     ch, _ = auto_ingest.build_change(rec, idx)
     assert ch["new"] == {"所在部门": "杭州市区OTC"}
+
+
+def test_build_change_new_duplicate_name_same_phone_diff_conflicts():
+    """手机号没命中但姓名已在主档（同一个人换号/录错号）→ 不直接新增重复人员，暂缓人工核对。"""
+    idx = {"by_phone": {}, "persons": {5: {"id": 5, "员工姓名": "张三", "手机号码": "13900000009"}},
+           "by_name": {"张三": [5]}}
+    rec = {"姓名": "张三", "手机号": "13800000001", "部门": "A", "missing": []}
+    ch, err = auto_ingest.build_change(rec, idx)
+    assert err is None and ch["action"] == "CONFLICT"
+    assert ch["conflict_kind"] == "姓名已存在但手机号不同"
+    assert ch["conflict_snapshot"] == {"手机号码": "13900000009"}
+    assert ch["person_id"] == 5
+
+
+def test_build_change_real_roster_header_phones_match():
+    """真实索引（手机号码列）命中已有人员 → UPDATE，不产生 NEW。"""
+    idx = {"by_phone": {"13800000001": 2},
+           "by_name": {"张三": [2]},
+           "persons": {2: {"id": 2, "员工姓名": "张三", "手机号码": "13800000001",
+                           "所在部门": "A", "在职状态": "在职"}}}
+    ch, err = auto_ingest.build_change(
+        {"姓名": "张三", "手机号": "13800000001", "部门": "B", "missing": []}, idx)
+    assert err is None and ch["action"] == "UPDATE" and ch["person_id"] == 2
+    assert ch["new"] == {"所在部门": "B"}

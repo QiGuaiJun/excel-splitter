@@ -338,3 +338,26 @@ def test_internal_refresh_buttons_still_work_and_no_stale_topbar_hooks():
         for name in ("SRC_refresh", "QE_refresh", "AU_refresh", "AN_refresh", "DES_refresh"):
             assert name not in js, "%s 仍残留旧顶栏钩子 %s" % (rel, name)
     assert "DIST_refresh" not in _read(INDEX_HTML)
+
+
+def test_quickentry_page_shows_auto_ingest_status_and_edited_records_flow():
+    """快速录入页：展示自动录入状态/卡住文件；确认时提交编辑后的 records（不是旧 new）。"""
+    js = _read(BASE_DIR / "static" / "quickentry.js")
+    assert "/api/quickentry/auto-status" in js
+    assert "pending_files" in js
+    assert "records: records" in js or "records:records" in js
+    assert "need_confirm" in js
+    for f in ("岗位编码", "门店编码"):
+        assert f in js, "手动预览要显示并允许修改 %s" % f
+
+
+def test_quickentry_inputs_are_all_editable():
+    """人工核对必须能改任意识别字段（2026-12-28 前只有 MISSING 可编辑，其余被锁只读）。"""
+    js = _read(BASE_DIR / "static" / "quickentry.js")
+    assert "readonly" not in js, "新识别字段输入框不能再加 readonly"
+
+
+def test_quickentry_inputs_are_all_editable():
+    """人工核对必须能改任意识别字段（2026-12-28 前只有 MISSING 可编辑，其余被锁只读）。"""
+    js = _read(BASE_DIR / "static" / "quickentry.js")
+    assert "readonly" not in js, "新识别字段输入框不能再加 readonly"

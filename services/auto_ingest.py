@@ -29,6 +29,10 @@ from services import srcpaths
 PY = sys.executable
 IMG_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
 SCAN_SECONDS = 5
+# 失败重试退避：识别/写库失败不再同指纹永久跳过；60s → 120s → … 上限 30 分钟。
+# （2026-12-28：PixPin_2026-12-28.png 因 xlsx 被锁写库失败后永远不重试，关掉 Excel 也不会恢复）
+FAIL_RETRY_BASE_SECONDS = 60
+FAIL_RETRY_MAX_SECONDS = 1800
 
 # 后台线程状态（供 status 端点读）
 STATE = {
@@ -186,6 +190,31 @@ def save_ingest_state(pending, state):
         _log(pending, "保存状态失败")
 
 
+def _mark_failed(state, fn, fp, error):
+    """记失败状态并安排下次重试时间（指数退避，手感上等于「过一会儿自动再试」）。"""
+    prev = state.get(fn) or {}
+    attempts = int(prev.get("attempts") or 0) + 1
+    delay = min(FAIL_RETRY_BASE_SECONDS * (2 ** (attempts - 1)), FAIL_RETRY_MAX_SECONDS)
+    now = datetime.datetime.now()
+    state[fn] = {"status": "failed", "fp": fp, "error": error,
+                 "attempts": attempts,
+                 "retry_at": now.timestamp() + delay,
+                 "time": now.isoformat()}
+
+
+def _name_index(idx):
+    """{姓名: [person_id,...]}；兼容测试/旧索引没带 by_name 的情况。"""
+    existing = idx.get("by_name")
+    if isinstance(existing, dict):
+        return existing
+    out = {}
+    for pid, person in (idx.get("persons") or {}).items():
+        nm = str((person or {}).get("员工姓名") or "").strip()
+        if nm:
+            out.setdefault(nm, []).append(pid)
+    return out
+
+
 def build_change(rec, idx):
     """按手机号+姓名去重，产出写库变更。返回 (change or None, error)。"""
     rec = _fill_dept_from_market(rec)   # 部门空但有市场 → 归一后填入所在部门
@@ -226,7 +255,20 @@ def build_change(rec, idx):
         return {"action": "UPDATE", "person_id": pid, "new": new, "old": old,
                 "label": name or str(person.get("员工姓名") or "").strip(),
                 "identical": not new}, None
-    # 手机号没命中 → 新人（姓名重名也可能同名人，由治理规则兜底）
+    # 手机号没命中，但同名的人已在主档 → 可能是同一人换号/录错号，不能直接新增成重复人员。
+    # 暂缓并提示人工核对（主档手机号/姓名变了会自动重试，与编码冲突同一套机制）。
+    same_name = _name_index(idx).get(name) or []
+    if same_name:
+        pid0 = same_name[0]
+        person0 = (idx.get("persons") or {}).get(pid0, {})
+        existing_phone = str(person0.get("手机号码") or person0.get("手机号") or "").strip()
+        conflicts = [{"字段": "手机号码", "截图值": phone, "主档值": existing_phone}]
+        return {"action": "CONFLICT", "conflicts": conflicts,
+                "conflict_kind": "姓名已存在但手机号不同",
+                "conflict_snapshot": {"手机号码": existing_phone},
+                "code_snapshot": {"手机号码": existing_phone},
+                "shot_codes": {}, "person_id": pid0, "label": name}, None
+    # 手机号没命中、姓名也不重名 → 新人
     vals = {header: rec.get(short, "").strip() for short, header in _SHORT_TO_HEADER.items()
             if rec.get(short, "").strip()}
     vals["员工姓名"] = name
@@ -287,7 +329,7 @@ def _audit_quick_records(records, voucher_note=""):
             action = rec.get("action", "")
             if action == "NEW":
                 ctype, old, new = ra.CT_ADD, "", "新增人员"
-            elif action == "UPDATE":
+            elif action in ("UPDATE", "NEED_CHECK"):
                 # 每个变化字段记一条
                 newd = rec.get("new") or {}
                 oldd = rec.get("old") or {}
@@ -355,8 +397,10 @@ def _plan_one_file(fn, state, source, pending, result, audit_records, roster_idx
     fp = _fingerprint(os.path.join(pending, fn))
     prev = state.get(fn, {})
     if prev.get("status") == "failed" and prev.get("fp") == fp:
-        result["skipped"] += 1   # 失败且未改动 → 不重试刷日志
-        return None
+        retry_at = float(prev.get("retry_at") or 0)
+        if datetime.datetime.now().timestamp() < retry_at:
+            result["skipped"] += 1   # 退避期内不重复打日志；到点后自动重试
+            return None
     # 冲突暂缓：截图指纹没变时，只有主档被人工改过才重试；否则跳过不刷日志。
     if prev.get("status") == "conflict" and prev.get("fp") == fp:
         if roster_idx is None:
@@ -373,8 +417,7 @@ def _plan_one_file(fn, state, source, pending, result, audit_records, roster_idx
     rec, err, engine = _recognize(os.path.join(pending, fn))
     if err:
         _log(pending, "识别失败 %s: %s" % (fn, err))
-        state[fn] = {"status": "failed", "fp": fp, "error": err,
-                     "time": datetime.datetime.now().isoformat()}
+        _mark_failed(state, fn, fp, err)
         audit_records.append({"name": "", "phone": "", "action": "",
                               "result": "失败", "fail_reason": "识别失败: " + err,
                               "voucher": fn, "engine": engine})
@@ -385,8 +428,7 @@ def _plan_one_file(fn, state, source, pending, result, audit_records, roster_idx
     change, err = build_change(rec, roster_idx)
     if err:
         _log(pending, "去重失败 %s: %s" % (fn, err))
-        state[fn] = {"status": "failed", "fp": fp, "error": err,
-                     "time": datetime.datetime.now().isoformat()}
+        _mark_failed(state, fn, fp, err)
         audit_records.append({"name": (rec.get("姓名") or "").strip(),
                               "phone": (rec.get("手机号") or "").strip(),
                               "action": "", "result": "失败",
@@ -439,8 +481,7 @@ def _commit_plans(plans, state, pending, source, result, audit_records):
             err = r["error"]
             _log(pending, "写库失败: %s" % err)
             for fn, fp, rec, change in plans:
-                state[fn] = {"status": "failed", "fp": fp, "error": err,
-                             "time": datetime.datetime.now().isoformat()}
+                _mark_failed(state, fn, fp, err)
                 audit_records.append({"name": (rec.get("姓名") or "").strip(),
                                       "phone": (rec.get("手机号") or "").strip(),
                                       "action": change.get("action", ""),
@@ -555,55 +596,74 @@ def auto_ingest_tick():
 def _build_index(source):
     from services.source_reader import read_roster_rows
     idx = read_roster_rows(source, with_row_id=True)
-    by_phone, persons = {}, {}
+    by_phone, persons, by_name = {}, {}, {}
     for r in idx:
         pid = r.get("id")
         persons[pid] = r
-        ph = str(r.get("手机号码") or "").strip()
+        ph = str(r.get("手机号码") or r.get("手机号") or "").strip()
         if ph:
             by_phone[ph] = pid
-    return {"by_phone": by_phone, "persons": persons}
+        nm = str(r.get("员工姓名") or "").strip()
+        if nm:
+            by_name.setdefault(nm, []).append(pid)
+    return {"by_phone": by_phone, "persons": persons, "by_name": by_name}
+
+
+def _auto_tick_worker():
+    """执行一轮自动录入并更新 STATE。放在独立线程：视觉模型兜底可达约 2 分钟，
+    不能把待治理/企微自动闭环一起拖住（2026-12-28 阶段2 优化）。"""
+    try:
+        r = auto_ingest_tick()
+        STATE["last_tick"] = datetime.datetime.now().isoformat(timespec="seconds")
+        STATE["last_result"] = r
+        STATE["processed"] += r.get("moved", 0)
+        STATE["failed"] += r.get("failed", 0)
+    except Exception as e:
+        STATE["last_error"] = str(e)[:300]
+        try:
+            _log(paths()[0], "tick 异常: %s" % e)
+        except Exception:
+            pass
 
 
 def loop(stop_event=None):
-    """后台线程主循环。"""
+    """后台线程主循环。
+
+    待治理 + 企微自闭环留在本线程每 5 秒执行；自动录入 tick 放独立工作线程
+    （同一时刻只允许一个在跑，由 _tick_thread.is_alive() 保证），这样单张截图的
+    Qwen3-VL 兜底即使跑 2 分钟，也不影响待治理/企微文件及时处理。
+    """
     STATE["running"] = True
     _log(paths()[0], "自动录入监测已启动（每 %d 秒）" % SCAN_SECONDS)
+    tick_thread = None
     while stop_event is None or not stop_event.is_set():
+        # 待治理自动闭环：人工直接改 Excel 花名册后，data-converter 落「待治理」信号，
+        # 这里等文件稳定后自动跑治理写库（与自动录入写库共用治理锁，串行不并发）。
         try:
-            r = auto_ingest_tick()
-            STATE["last_tick"] = datetime.datetime.now().isoformat(timespec="seconds")
-            STATE["last_result"] = r
-            STATE["processed"] += r.get("moved", 0)
-            STATE["failed"] += r.get("failed", 0)
+            from services import roster_watch
+            wr = roster_watch.roster_watch_tick()
+            if wr.get("status") in ("governed", "governed_again", "failed"):
+                _log(paths()[0], "待治理自动处理: %s ids=%s %s" % (
+                    wr.get("status"), wr.get("ids"), wr.get("error", "")))
+        except Exception as we:
+            _log(paths()[0], "待治理自动处理异常: %s" % we)
 
-            # 待治理自动闭环：人工直接改 Excel 花名册后，data-converter 落「待治理」信号，
-            # 这里等文件稳定后自动跑治理写库（复用同一线程，天然串行，不并发跑治理）。
-            try:
-                from services import roster_watch
-                wr = roster_watch.roster_watch_tick()
-                if wr.get("status") in ("governed", "governed_again", "failed"):
-                    _log(paths()[0], "待治理自动处理: %s ids=%s %s" % (
-                        wr.get("status"), wr.get("ids"), wr.get("error", "")))
-            except Exception as we:
-                _log(paths()[0], "待治理自动处理异常: %s" % we)
+        # 企微客户添加自动闭环：data-converter 发现企业微信源文件变更落「待处理」
+        # 日志，这里等文件稳定后自动跑 qwkh.run_batch 入库并翻状态。
+        try:
+            from services import qwkh
+            qr = qwkh.qwkh_tick()
+            if qr.get("status") in ("done", "failed", "no_file"):
+                _log(paths()[0], "企微客户添加自动处理: %s ids=%s %s" % (
+                    qr.get("status"), qr.get("ids"), qr.get("error", "")))
+        except Exception as qe:
+            _log(paths()[0], "企微客户添加自动处理异常: %s" % qe)
 
-            # 企微客户添加自动闭环：data-converter 发现企业微信源文件变更落「待处理」
-            # 日志，这里等文件稳定后自动跑 qwkh.run_batch 入库并翻状态。
-            try:
-                from services import qwkh
-                qr = qwkh.qwkh_tick()
-                if qr.get("status") in ("done", "failed", "no_file"):
-                    _log(paths()[0], "企微客户添加自动处理: %s ids=%s %s" % (
-                        qr.get("status"), qr.get("ids"), qr.get("error", "")))
-            except Exception as qe:
-                _log(paths()[0], "企微客户添加自动处理异常: %s" % qe)
-        except Exception as e:
-            STATE["last_error"] = str(e)[:300]
-            try:
-                _log(paths()[0], "tick 异常: %s" % e)
-            except Exception:
-                pass
+        # 自动录入 tick：独立线程，避免长识别阻塞上面的轻量闭环
+        if tick_thread is None or not tick_thread.is_alive():
+            tick_thread = threading.Thread(target=_auto_tick_worker, daemon=True,
+                                           name="auto-ingest-tick")
+            tick_thread.start()
         time.sleep(SCAN_SECONDS)
     STATE["running"] = False
 

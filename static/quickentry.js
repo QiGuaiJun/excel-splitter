@@ -1,6 +1,7 @@
 /* 快速录入：上传 → 识别 → 逐条核对 → 确认入库 */
 (function(){
   let preview = [];
+  let lastEngine = "";
 
   function el(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){
@@ -8,23 +9,41 @@
 
   async function loadStatus(){
     try{
-      const res = await fetch("/api/quickentry/status").then(r=>r.json());
+      const [res, autoRes] = await Promise.all([
+        fetch("/api/quickentry/status").then(r=>r.json()),
+        fetch("/api/quickentry/auto-status").then(r=>r.json()).catch(function(){ return {ok:false}; })
+      ]);
       const d = res.data||{};
+      const a = (autoRes && autoRes.data) || {};
       var modeText = d.image_mode==="vision" ? "视觉模型" :
                      (d.image_mode==="ocr" ? "本地OCR（可用）" : "不可用");
-      el("qeStatus").innerHTML =
-        "图片识别: " + modeText +
+      var html = "图片识别: " + modeText +
         " ｜ 视觉模型: " + (d.model_ready?"✅":"未装") +
         " ｜ 本地OCR: " + (d.ocr_ready?"✅":"❌") +
         (d.error?(" ｜ "+esc(d.error)):"");
+      if(autoRes && autoRes.ok){
+        html += "<br>自动录入（已录入目录）: " + (a.running ? "运行中" : "未运行") +
+          " ｜ 待录入 " + (a.pending_count||0) + " 张 ｜ 已完成 " + (a.done_count||0) + " 张";
+        const items = (a.pending_files||[]).filter(function(f){ return f.status; });
+        if(items.length){
+          const label = {conflict:"待人工核对", failed:"失败待重试", written:"已写库待治理重试", planning:"处理中"};
+          html += "<div class=\"qe-auto-list\">" + items.map(function(f){
+            return "· " + esc(f.file) + "：" + esc(label[f.status] || f.status) +
+              (f.error ? "（" + esc(f.error) + "）" : "");
+          }).join("<br>") + "</div>";
+        }
+      }
+      el("qeStatus").innerHTML = html;
     }catch(e){ el("qeStatus").textContent = "状态检查失败：" + e.message; }
   }
 
   // 识别返回的完整字段（顺序即展示顺序）；用户要求「展示识别到的所有信息」
-  const REC_FIELDS = ["姓名","手机号","部门","市场","岗位","在职状态","入职时间","离职时间"];
+  const REC_FIELDS = ["姓名","手机号","部门","市场","岗位","在职状态","入职时间","离职时间",
+                      "岗位编码","门店编码"];
   // 识别字段(短名) → 花名册原值字段(长名)，用于取「原始」行
-  const OLD_KEY = {"姓名":"员工姓名","手机号":"手机号","部门":"所在部门","市场":"归属市场",
-                   "岗位":"岗位角色","在职状态":"在职状态","入职时间":"入职时间","离职时间":"离职时间"};
+  const OLD_KEY = {"姓名":"员工姓名","手机号":"手机号码","部门":"所在部门","市场":"归属市场",
+                   "岗位":"岗位角色","在职状态":"在职状态","入职时间":"入职时间","离职时间":"离职时间",
+                   "岗位编码":"岗位编码","门店编码":"门店编码"};
   function oldVal(old, f){
     const v = old[OLD_KEY[f]] !== undefined ? old[OLD_KEY[f]] : old[f];
     return v == null ? "" : String(v);
@@ -39,7 +58,8 @@
       const res = await fetch("/api/quickentry/recognize",{method:"POST",body:fd}).then(r=>r.json());
       if(!res.ok){ el("qeResult").innerHTML = "❌ " + esc(res.msg||"识别失败"); return; }
       preview = res.data||[];
-      el("qeResult").textContent = "识别到 " + preview.length + " 条，请核对后确认（下方表格显示全部识别字段）。";
+      lastEngine = res.engine||"";
+      el("qeResult").textContent = "识别到 " + preview.length + " 条（引擎：" + (lastEngine||"—") + "），请核对后确认（下方新识别字段可改，确认时按修改后的值重新匹配）。";
       renderTable();
     }catch(e){ el("qeResult").textContent = "识别失败：" + e.message; }
   }
@@ -60,7 +80,9 @@
       const r = p.rec||{};
       const old = p.old||{};
       const hasOld = !!p.person_id;
-      const dis = p.action==="MISSING" ? "" : "readonly";
+      // 所有识别字段都可改（2026-12-28：原来只有 MISSING 可编辑、其它全部被锁只读，
+      // 且 MISSING 又被确认按钮拦截 → 人工根本改不了任何字段）
+      const dis = "";
       const changes = Object.keys(p.new||{}).map(function(k){
         const ov=old[k]; return k+"："+(ov==null||ov===""?"空":ov)+" → "+p.new[k];
       }).join("；") || "—";
@@ -111,29 +133,57 @@
     el("qeConfirm").style.display = "inline-flex";
   }
 
+  function missingFields(rec){
+    const miss = [];
+    if(!String((rec && rec.姓名) || "").trim()) miss.push("姓名");
+    var ph = String((rec && rec.手机号) || "").trim()
+      .replace(/[\s-]/g, "").replace(/^\+?86/, "");
+    if(!/^1\d{10}$/.test(ph)) miss.push("手机号");
+    return miss;
+  }
+
+  async function postConfirm(force){
+    const records = preview.map(function(p){ return Object.assign({}, p.rec || {}); });
+    return await fetch("/api/quickentry/confirm",{
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({records: records, engine: lastEngine, force: !!force})
+    }).then(function(r){ return r.json(); });
+  }
+
   async function doConfirm(){
-    // 有 MISSING（缺姓名/手机号）的条目阻止入库
-    const bad = preview.filter(function(p){ return p.action==="MISSING"; });
-    if(bad.length){ alert("还有 "+bad.length+" 条缺姓名或手机号，请补全后再试"); return; }
-    const changes = preview.map(function(p){
-      const c = {
-        action:p.action, person_id:p.person_id,
-        new:p.new||{}, "员工姓名":(p.rec&&p.rec.姓名)||"", "手机号":(p.rec&&p.rec.手机号)||""
-      };
-      return c;
-    });
+    if(!preview.length) return;
+    // 以编辑后的 rec 为准检查必填（不再看匹配阶段冻结的 action）
+    const bad = preview.map(function(p,i){ return {i:i, miss:missingFields(p.rec)}; })
+                       .filter(function(x){ return x.miss.length; });
+    if(bad.length){
+      alert("还有 " + bad.length + " 条缺姓名或手机号（第 " +
+            bad.map(function(x){ return x.i+1; }).join("、") + " 条），请补全后再试");
+      return;
+    }
     el("qeResult").textContent = "入库中，完成后会自动跑一次治理...";
     try{
-      const res = await fetch("/api/quickentry/confirm",{
-        method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({changes:changes})
-      }).then(r=>r.json());
+      let res = await postConfirm(false);
+      if(!res.ok && res.need_confirm){
+        const lines = ((res.data && res.data.conflicts) || []).map(function(c){
+          return "第" + (c.index+1) + "条 " + (c.name || c.phone) + "：" +
+            (c.conflicts || []).map(function(x){
+              return x.字段 + " 截图=" + x.截图值 + " 主档=" + x.主档值;
+            }).join("；");
+        });
+        if(!window.confirm("发现与主档不一致：\n" + lines.join("\n") +
+                           "\n\n仍要按识别结果覆盖主档吗？")){
+          el("qeResult").textContent = "已取消入库（未写入）";
+          return;
+        }
+        res = await postConfirm(true);
+      }
       if(res.ok){
-        const d=res.data||{};
-        el("qeResult").innerHTML = "✅ 已入库。备份："+esc(d.backup_path)+"<br>治理："+esc(d.governance);
-        preview=[]; renderTable();
+        const d = res.data || {};
+        el("qeResult").innerHTML = "✅ 已入库。备份：" + esc(d.backup_path || "—") +
+          "<br>治理：" + esc(d.governance || "");
+        preview = []; lastEngine = ""; renderTable();
       }else{
-        el("qeResult").innerHTML = "❌ " + esc((res.data&&res.data.error)||res.msg||"入库失败");
+        el("qeResult").innerHTML = "❌ " + esc((res.data && res.data.error) || res.msg || "入库失败");
       }
     }catch(e){ el("qeResult").textContent = "入库失败：" + e.message; }
   }

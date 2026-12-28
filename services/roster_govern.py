@@ -15,6 +15,7 @@
 import os
 import subprocess
 import sys
+import threading
 
 # sys.path 修正必须放在所有项目内 import 之前。
 # 远端 88fe36a 修的正是这个：此前把它写在 `if __name__ == "__main__":` 里，
@@ -90,8 +91,18 @@ def _run_governance_inprocess(source_path: str | None = None) -> tuple[bool, str
         return False, ("进程内治理失败：%s" % traceback.format_exc()[-300:] or str(exc))
 
 
+_TRIGGER_LOCK = threading.Lock()
+
+
 def trigger_governance(script_path: str | None = None,
                        source_path: str | None = None) -> tuple[bool, str]:
+    """跑一次治理；同一进程内串行（多线程可能同时触发：待治理/企微闭环与自动录入）。"""
+    with _TRIGGER_LOCK:
+        return _trigger_governance_unlocked(script_path, source_path)
+
+
+def _trigger_governance_unlocked(script_path: str | None = None,
+                                 source_path: str | None = None) -> tuple[bool, str]:
     """跑一次治理（重放 cfg_person_decision）。
 
     默认目标就是 scripts/govern_person.py，优先走 subprocess：它依赖

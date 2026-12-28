@@ -156,3 +156,66 @@ def test_tick_written_phase_retry_governance(tmp_path, monkeypatch, stubs):
     assert len(stubs["govern"]) == 1
     assert not stubs["recognize"] and not stubs["write"], "不应重复识别/写库"
     assert list(pending.glob("*.png")) == []
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-28：失败不再永久跳过（退避重试）+ 同名不同手机号暂缓
+# ---------------------------------------------------------------------------
+def test_failed_file_retries_after_backoff(tmp_path, monkeypatch, stubs):
+    """失败且指纹未变：退避期内跳过；到点后自动重试成功。"""
+    pending, done, source = _setup(tmp_path, monkeypatch)
+    img = _img(pending)
+    fp = ai._fingerprint(str(img))
+    state_file = pending / ".auto_ingest_state.json"
+    # 初始：失败但重试时间在未来 → 跳过，不调用识别
+    state_file.write_text(json.dumps({"a.png": {
+        "status": "failed", "fp": fp, "error": "xlsx locked",
+        "attempts": 1, "retry_at": 9999999999}}, ensure_ascii=False), encoding="utf-8")
+    r = ai.auto_ingest_tick()
+    assert r["skipped"] == 1 and not stubs["recognize"]
+
+    # 到点：允许重试，识别+写库+治理+移动全部走通
+    state_file.write_text(json.dumps({"a.png": {
+        "status": "failed", "fp": fp, "error": "xlsx locked",
+        "attempts": 1, "retry_at": 1}}, ensure_ascii=False), encoding="utf-8")
+    r2 = ai.auto_ingest_tick()
+    assert r2["written"] == 1 and r2["moved"] == 1
+    assert stubs["recognize"], "退避到期必须重新识别"
+
+
+def test_mark_failed_sets_retry_at_and_backoff(monkeypatch):
+    state = {}
+    ai._mark_failed(state, "a.png", "fp1", "locked")
+    assert state["a.png"]["status"] == "failed"
+    assert state["a.png"]["attempts"] == 1
+    assert state["a.png"]["retry_at"] > 0
+    first = state["a.png"]["retry_at"]
+    ai._mark_failed(state, "a.png", "fp1", "locked")
+    assert state["a.png"]["attempts"] == 2
+    assert state["a.png"]["retry_at"] >= first
+
+
+def test_auto_tick_worker_updates_state(monkeypatch):
+    """独立工作线程执行一轮 tick 后要刷新 STATE，供 /api/quickentry/auto-status 展示。"""
+    old = dict(ai.STATE)
+    try:
+        monkeypatch.setattr(ai, "auto_ingest_tick",
+                            lambda: {"moved": 2, "failed": 1, "scanned": 3})
+        ai._auto_tick_worker()
+        assert ai.STATE["last_result"]["moved"] == 2
+        assert ai.STATE["last_tick"]
+    finally:
+        ai.STATE.update(old)
+
+
+def test_auto_tick_worker_updates_state(monkeypatch):
+    """独立工作线程执行一轮 tick 后要刷新 STATE，供 /api/quickentry/auto-status 展示。"""
+    old = dict(ai.STATE)
+    try:
+        monkeypatch.setattr(ai, "auto_ingest_tick",
+                            lambda: {"moved": 2, "failed": 1, "scanned": 3})
+        ai._auto_tick_worker()
+        assert ai.STATE["last_result"]["moved"] == 2
+        assert ai.STATE["last_tick"]
+    finally:
+        ai.STATE.update(old)
