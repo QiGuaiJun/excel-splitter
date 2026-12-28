@@ -69,21 +69,21 @@
   // 注意：initName 用字符串惰性解析 —— 本文件先于 clean.js / calc.js / logs.js 加载，
   // 直接写 typeof CL_init === "function" 会在加载期恒为 false，导致模块永不初始化。
   const MODULES = {
-    sources:    { title: "数据采集 · 数据源状态", navId: "navSources",
+    sources:    { crumb: "数据采集", title: "数据源状态", navId: "navSources",
                   initFn: () => loadWarehouseSources(), initName: null, showStepNav: false },
-    quickentry: { title: "数据采集 · 快速录入", navId: "navSources",
+    quickentry: { crumb: "数据采集", title: "快速录入", navId: "navSources",
                   initFn: null, initName: "QE_init",     showStepNav: false },
-    audit:      { title: "数据采集 · 变更记录", navId: "navSources",
+    audit:      { crumb: "数据采集", title: "变更记录", navId: "navSources",
                   initFn: null, initName: "AU_init",     showStepNav: false },
-    distribute: { title: "数据分发", navId: "navDistribute",
+    distribute: { crumb: "",         title: "数据分发", navId: "navDistribute",
                   initFn: null, initName: null, showStepNav: true  },
-    logs:       { title: "运行历史", navId: "navLogs",
+    logs:       { crumb: "",         title: "运行历史", navId: "navLogs",
                   initFn: null, initName: "LOG_init",    showStepNav: false },
-    analysis:   { title: "分析清单", navId: "navAnalysis",
+    analysis:   { crumb: "",         title: "分析清单", navId: "navAnalysis",
                   initFn: null, initName: "AN_init",     showStepNav: false },
-    exceptions: { title: "异常工作台", navId: "navExceptions",
+    exceptions: { crumb: "",         title: "异常工作台", navId: "navExceptions",
                   initFn: null, initName: "EX_init",     showStepNav: false },
-    desensitize:{ title: "全表脱敏", navId: "navDesensitize",
+    desensitize:{ crumb: "",         title: "全表脱敏", navId: "navDesensitize",
                   initFn: null, initName: "DES_init",    showStepNav: false },
   };
   // 数据采集子菜单（数据源状态 / 快速录入 / 变更记录）
@@ -106,7 +106,7 @@
       if(panel) panel.classList.add("show");
       // 顶栏只留模块名一个主标题；面包屑留空（分发向导选中文件后会自己填 STEP n/6）
       const crumb = $("crumb"), title = $("title");
-      if(crumb) crumb.textContent = "";
+      if(crumb) crumb.textContent = cfg.crumb || "";
       if(title) title.textContent = cfg.title;
       // 配置模板栏：仅分发模块显示
       const tplbar = $("tplbar");

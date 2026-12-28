@@ -94,7 +94,7 @@
           <div class="an-task-icon">${isQw?IC_QW:(isOk?IC_OK:IC_BAR)}</div>
           <div>
             <div class="an-task-name">${esc(t.名称)}</div>
-            <div class="an-task-sub">${esc(t.任务键)}</div>
+            <div class="an-task-sub">${isQw?'企微好友匹配与归属汇总':(isOk?'全量订单一键归属匹配':'按月分析自购与顾客归属')}</div>
           </div>
           <span class="an-task-tag ${on?'on':'off'}">${on?'已启用':'未启用'}</span>
         </div>
@@ -158,11 +158,110 @@
     if(s === e) return s;
     return `${s}~${e}`;
   }
+  /* ---------- 自定义月份区间面板（替代系统原生 input[type=month]） ---------- */
+  const MP = { open: false, year: new Date().getFullYear(), picking: null, hover: null, activePreset: "this" };
+  function fmtYmCn(ym){
+    if(!ym || !ym.includes("-")) return "—";
+    const [y, m] = ym.split("-");
+    return `${y}年${parseInt(m, 10)}月`;
+  }
+  function setRangeValues(s, e, preset){
+    A.curRangeStart = s; A.curRangeEnd = e;
+    if($("anRangeStart")) $("anRangeStart").value = s;
+    if($("anRangeEnd")) $("anRangeEnd").value = e;
+    if($("anRangeStartTxt")) $("anRangeStartTxt").textContent = fmtYmCn(s);
+    if($("anRangeEndTxt")) $("anRangeEndTxt").textContent = fmtYmCn(e);
+    MP.activePreset = preset || "";
+    document.querySelectorAll("#anRangePresets .an-preset-btn, #anMonthPicker .an-mpop-quick").forEach(btn=>{
+      btn.classList.toggle("active", !!MP.activePreset && btn.dataset.preset === MP.activePreset);
+    });
+  }
+  function renderMonthGrid(){
+    const grid = $("anMonthGrid"), yEl = $("anPickerYear"), hint = $("anPickerHint");
+    if(!grid) return;
+    if(yEl) yEl.textContent = `${MP.year} 年`;
+    const nowYm = currentMonthStr();
+    const s = MP.picking || A.curRangeStart;
+    const e = MP.picking ? (MP.hover || MP.picking) : A.curRangeEnd;
+    const lo = s && e ? (s <= e ? s : e) : s;
+    const hi = s && e ? (s <= e ? e : s) : e;
+    if(hint) hint.textContent = MP.picking ? `已选起点 ${fmtYmCn(MP.picking)}，请点结束月份` : "点击选择开始与结束月份";
+    grid.innerHTML = Array.from({length: 12}, (_, i) => {
+      const m = String(i + 1).padStart(2, "0");
+      const ym = `${MP.year}-${m}`;
+      const cls = ["an-mpop-cell"];
+      if(ym === nowYm) cls.push("today");
+      if(lo && hi && ym >= lo && ym <= hi) cls.push("in-range");
+      if(ym === lo || ym === hi) cls.push("edge");
+      return `<button type="button" class="${cls.join(" ")}" data-ym="${ym}">${i + 1}月</button>`;
+    }).join("");
+  }
+  function openMonthPicker(){
+    const pop = $("anMonthPicker"), trg = $("anRangeTrigger");
+    if(!pop || !trg) return;
+    MP.open = true; MP.picking = null; MP.hover = null;
+    if(A.curRangeStart) MP.year = parseInt(A.curRangeStart.slice(0, 4), 10) || new Date().getFullYear();
+    renderMonthGrid();
+    pop.classList.add("open");
+    trg.setAttribute("aria-expanded", "true");
+  }
+  function closeMonthPicker(){
+    const pop = $("anMonthPicker"), trg = $("anRangeTrigger");
+    if(!pop || !trg) return;
+    MP.open = false; MP.picking = null; MP.hover = null;
+    pop.classList.remove("open");
+    trg.setAttribute("aria-expanded", "false");
+  }
+  let _mpBound = false;
+  function bindMonthPicker(){
+    if(_mpBound) return;
+    _mpBound = true;
+    const trg = $("anRangeTrigger"), grid = $("anMonthGrid"), pop = $("anMonthPicker");
+    if(!trg || !grid || !pop) return;
+    trg.addEventListener("click", (e)=>{ e.stopPropagation(); MP.open ? closeMonthPicker() : openMonthPicker(); });
+    $("anYearPrev")?.addEventListener("click", ()=>{ MP.year -= 1; renderMonthGrid(); });
+    $("anYearNext")?.addEventListener("click", ()=>{ MP.year += 1; renderMonthGrid(); });
+    $("anPickerOk")?.addEventListener("click", ()=> closeMonthPicker());
+    grid.addEventListener("click", (e)=>{
+      const btn = e.target.closest(".an-mpop-cell");
+      if(!btn) return;
+      const ym = btn.dataset.ym;
+      if(!MP.picking){
+        MP.picking = ym; MP.hover = ym;
+        renderMonthGrid();
+      } else {
+        const s = MP.picking <= ym ? MP.picking : ym;
+        const end = MP.picking <= ym ? ym : MP.picking;
+        MP.picking = null; MP.hover = null;
+        setRangeValues(s, end, "");
+        renderMonthGrid();
+        closeMonthPicker();
+      }
+    });
+    grid.addEventListener("mouseover", (e)=>{
+      if(!MP.picking) return;
+      const btn = e.target.closest(".an-mpop-cell");
+      if(btn && btn.dataset.ym !== MP.hover){ MP.hover = btn.dataset.ym; renderMonthGrid(); }
+    });
+    pop.querySelectorAll(".an-mpop-quick").forEach(btn=>{
+      btn.addEventListener("click", ()=>{
+        const p = btn.dataset.preset;
+        if(p === "this") AN_thisMonth();
+        else AN_setPreset(p);
+        closeMonthPicker();
+      });
+    });
+    document.addEventListener("click", (e)=>{
+      if(MP.open && !$("anPickerWrap")?.contains(e.target)) closeMonthPicker();
+    });
+    document.addEventListener("keydown", (e)=>{
+      if(MP.open && e.key === "Escape") closeMonthPicker();
+    });
+  }
+
   window.AN_thisMonth = function(){
     const m = currentMonthStr();
-    A.curRangeStart = m; A.curRangeEnd = m;
-    $("anRangeStart").value = m;
-    $("anRangeEnd").value = m;
+    setRangeValues(m, m, "this");
   };
   window.AN_setPreset = function(mode){
     const pad = n=>String(n).padStart(2,"0");
@@ -171,12 +270,15 @@
     if(mode === "prev"){
       const p = new Date(now.getFullYear(), now.getMonth() - 1, 1);
       const m = fmt(p);
-      A.curRangeStart = m; A.curRangeEnd = m;
-      $("anRangeStart").value = m; $("anRangeEnd").value = m;
+      setRangeValues(m, m, "prev");
     } else if(mode === "3m"){
       const st = new Date(now.getFullYear(), now.getMonth() - 2, 1);
-      A.curRangeStart = fmt(st); A.curRangeEnd = fmt(now);
-      $("anRangeStart").value = A.curRangeStart; $("anRangeEnd").value = A.curRangeEnd;
+      setRangeValues(fmt(st), fmt(now), "3m");
+    } else if(mode === "6m"){
+      const st = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+      setRangeValues(fmt(st), fmt(now), "6m");
+    } else if(mode === "ytd"){
+      setRangeValues(`${now.getFullYear()}-01`, fmt(now), "ytd");
     }
   };
 
@@ -484,11 +586,8 @@
 
   async function init(){
     const m = currentMonthStr();
-    A.curRangeStart = m;
-    A.curRangeEnd = m;
-    const s = $("anRangeStart"), e = $("anRangeEnd");
-    if(s) s.value = m;
-    if(e) e.value = m;
+    bindMonthPicker();
+    setRangeValues(m, m, "this");
     loadTasks();
     loadSync();
     // 进来先看看最近一次批次是什么状态（可能是失败/中断，需要让用户看见）
