@@ -53,3 +53,19 @@ def test_resolve_dept_market_path_not_truncated_to_team():
     assert resolve_dept("上海KA") == "上海KA"
     # 全角/斜杠分隔也支持
     assert resolve_dept("商务商超领航部/湖州销售部/湖州销售部促销员组") == "湖州商务商超"
+
+
+def test_resolve_dept_keeps_leaf_department_not_parent_center():
+    """营运中心-健康事业部-浙南森山国草处 → 取叶子部门 浙南森山国草处，
+    不能被父级「营运中心」在映射表里命中而顶掉（2026-12-28 杨亚炳回归）。"""
+    from services.quick_extract import resolve_dept
+    assert resolve_dept("营运中心-健康事业部-浙南森山国草处") == "浙南森山国草处"
+    assert resolve_dept("商务商超领航部-湖州销售部-促销员组") == "湖州商务商超"
+
+
+def test_resolve_dept_keeps_leaf_department_not_parent_center():
+    """营运中心-健康事业部-浙南森山国草处 → 取叶子部门 浙南森山国草处，
+    不能被父级「营运中心」在映射表里命中而顶掉（2026-12-28 杨亚炳回归）。"""
+    from services.quick_extract import resolve_dept
+    assert resolve_dept("营运中心-健康事业部-浙南森山国草处") == "浙南森山国草处"
+    assert resolve_dept("商务商超领航部-湖州销售部-促销员组") == "湖州商务商超"

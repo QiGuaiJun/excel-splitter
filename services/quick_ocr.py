@@ -121,6 +121,45 @@ def _normalize_phone(s):
     return m.group(0) if m else ""
 
 
+_NICK_LABELS = ("昵称", "微信昵称", "钉钉昵称")
+_CN_NAME_RE = re.compile(r"^[\u4e00-\u9fa5·]{2,4}$")
+
+
+def _nickname_hint(lines):
+    """钉钉/企微档案页有「昵称」行；它是同一个人姓名的第二次 OCR，可用于纠正姓名错字。"""
+    for i, line in enumerate(lines[:-1]):
+        if (line or "").strip() in _NICK_LABELS:
+            v = (lines[i + 1] or "").strip()
+            if _CN_NAME_RE.match(v):
+                return v
+    return ""
+
+
+def _near_same_name(a, b):
+    """两个 2~4 位中文名只差一个字（OCR 错字）→ 视为同一人。"""
+    if not a or not b or len(a) != len(b):
+        return False
+    if not (_CN_NAME_RE.match(a) and _CN_NAME_RE.match(b)):
+        return False
+    return sum(1 for x, y in zip(a, b) if x != y) <= 1
+
+
+def _repeated_name_hint(lines, base):
+    """钉钉档案页：左侧头像写名字后两字（如「增鑫」）、页面里还出现全名「段增鑫」，
+    而「姓名」标签的 OCR 把生僻字读错（段增盘）时，用重复出现且头像能佐证的全名纠偏。
+    全截图只有唯一候选才纠偏（2026-12-28 段增鑫 案例）。"""
+    if not base:
+        return ""
+    stripped = [(x or "").strip() for x in lines]
+    shorts = {x for x in stripped if x}
+    cands = set()
+    for x in stripped:
+        if x and x != base and len(x) == len(base) and _near_same_name(x, base):
+            if len(x) >= 3 and x[-2:] in shorts:
+                cands.add(x)
+    return next(iter(cands)) if len(cands) == 1 else ""
+
+
 def lines_to_pairs(lines):
     """OA 表单：标签独立一行、值在下一行 → {字段: 值}。
     只取 OA_LABELS 里的标签；值行需不是另一个已知标签（避免把标签当值）。
@@ -128,6 +167,13 @@ def lines_to_pairs(lines):
     """
     pairs = {}
     lines = [(x or "").strip() for x in lines]
+    nick_hint = _nickname_hint(lines)
+    raw_name_hint = ""
+    for _i, _line in enumerate(lines[:-1]):
+        if OA_LABELS.get(_line) == "姓名":
+            raw_name_hint = lines[_i + 1].strip()
+            break
+    repeat_hint = _repeated_name_hint(lines, raw_name_hint)
     known = set(OA_LABELS.keys())
     for i, line in enumerate(lines[:-1]):
         field = OA_LABELS.get(line)
@@ -139,6 +185,12 @@ def lines_to_pairs(lines):
         # 值不能是纯数字长串（身份证号等）——尤其姓名字段，避免标签错位时串到身份证号
         if field == "姓名" and re.fullmatch(r"\d{8,}", val):
             continue
+        if field == "姓名":
+            # 重复全名+头像佐证 > 昵称 > 原识别（都是同一人姓名的二次 OCR 证据）
+            if repeat_hint:
+                val = repeat_hint
+            elif nick_hint and _near_same_name(val, nick_hint):
+                val = nick_hint
         # 手机号栏的值常被 OCR 拆成多行误读（实测「自」「4」夹在真号码前），
         # 先在紧邻值行取标准 11 位号；取不到就在到下一个标签为止的窗口里找。
         if field == "手机号":

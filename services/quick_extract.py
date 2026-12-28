@@ -47,9 +47,12 @@ def resolve_dept(raw):
     """部门/组织路径 → 花名册里使用的部门名（2026-12-28 童美凤：湖州销售部促销员组 误判）。
 
     规则：
-      1) 长路径按分隔符拆段后从右往左找市场映射表能认出的「具体市场」（如 湖州销售部→湖州商务商超）；
-         也支持无分隔符但以某市场别名开头的段（湖州销售部促销员组 → 湖州销售部）。
-      2) 都认不出时退回最后一段（浙江森山生物科技有限公司-事业中心-综合管培生部 → 综合管培生部）。
+      1) 先看路径最后一段（真正的叶子部门）：精确命中市场映射，或该段以标准市场别名开头
+         （湖州销售部促销员组 → 湖州销售部 → 湖州商务商超）。
+      2) 最后一段只是「…组/团队」这类泛称时，再往左找一段市场别名
+         （商务商超领航部-湖州销售部-促销员组 → 湖州销售部 → 湖州商务商超）。
+      3) 都认不出时保留最后一段（营运中心-健康事业部-浙南森山国草处 → 浙南森山国草处；
+         …-事业中心-综合管培生部 → 综合管培生部）。
     「职能部门」不是有效市场，不参与替换（上海KA 这类保留原文）。
     """
     d = str(raw or "").strip()
@@ -68,15 +71,27 @@ def resolve_dept(raw):
     segs = [x.strip() for x in segs if x.strip()]
     if not segs:
         return d
-    for seg in reversed(segs):
+
+    def _match(seg):
         for key in (seg, seg + "部"):
             if key in mm and mm[key] not in ("", "职能部门"):
                 return mm[key]
-        # 无分隔符但以标准市场别名开头：湖州销售部促销员组 → 湖州销售部
         for k in concrete_keys:
             if len(k) >= 4 and seg.startswith(k):
                 return mm[k]
-    return segs[-1]
+        return ""
+
+    leaf = segs[-1]
+    hit = _match(leaf)
+    if hit:
+        return hit
+    # 叶子是泛称小组/团队时，向左找市场段（不能把父级职能部门/中心当叶子，见 杨亚炳 案例）
+    if len(segs) > 1 and (leaf.endswith("组") or leaf.endswith("团队") or leaf.endswith("促销员")):
+        for seg in reversed(segs[:-1]):
+            hit = _match(seg)
+            if hit:
+                return hit
+    return leaf
 
 
 def _clean(v):
