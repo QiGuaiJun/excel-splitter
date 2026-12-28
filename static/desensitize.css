@@ -2,13 +2,13 @@
 
 /* ---------- 上传 ---------- */
 .des-drop {
-  background: #fff;
-  border: 2px dashed #b9cfca;
+  background: var(--panel);
+  border: 1.5px dashed var(--line-strong);
   border-radius: 16px;
   padding: 32px 24px;
   text-align: center;
   cursor: pointer;
-  transition: .18s;
+  transition: border-color .18s var(--ease-out), background-color .18s var(--ease-out), transform .18s var(--ease-out);
   box-shadow: var(--shadow);
 }
 .des-drop:hover,
@@ -58,7 +58,7 @@
   padding: 14px 16px;
   box-shadow: var(--shadow);
 }
-.des-stat .n { font-size: 24px; font-weight: 800; line-height: 1.2; }
+.des-stat .n { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .des-stat .l { font-size: 12px; color: var(--sub); margin-top: 2px; }
 .des-stat.hit .n { color: var(--primary-d); }
 .des-stat.skip .n { color: var(--faint); }
@@ -86,7 +86,7 @@
   background: var(--primary-soft);
   color: var(--primary-d);
 }
-.des-tag.gray { background: #f1f4f3; color: var(--faint); }
+.des-tag.gray { background: var(--bg); color: var(--faint); }
 
 .des-cols {
   margin-top: 10px;
@@ -95,12 +95,14 @@
   gap: 8px;
 }
 .des-col {
-  border: 1px solid #eaf1ef;
-  background: #fbfdfd;
+  border: 1px solid var(--line);
+  background: var(--surface);
   border-radius: 10px;
   padding: 8px 11px;
   font-size: 12.5px;
+  transition: border-color .16s var(--ease-out);
 }
+.des-col:hover { border-color: var(--primary-border); }
 .des-col .cname { font-weight: 700; }
 .des-col .kind {
   margin-left: 6px;

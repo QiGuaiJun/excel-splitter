@@ -29,10 +29,40 @@
     setTimeout(()=>t.remove(), 2600);
   }
 
-  /* ---------- 弹窗 ---------- */
-  function showModal(id){ $(id).classList.add("show"); }
-  function hideModal(id){ $(id).classList.remove("show"); }
-  function closeModalOnMask(e){ if(e.target.classList.contains("modal-mask")) e.target.classList.remove("show"); }
+  /* ---------- 弹窗（oil-motion-effect 焦点归还 + 背景滚锁 + Esc 关闭） ---------- */
+  let _lastModalTrigger = null;
+  function showModal(id){
+    const el = $(id);
+    if(!el) return;
+    _lastModalTrigger = document.activeElement;
+    el.classList.add("show");
+    document.body.style.overflow = "hidden";
+    const target = el.querySelector("input:not([disabled]),button:not([disabled]),select:not([disabled]),[tabindex]");
+    if(target && typeof target.focus === "function"){
+      requestAnimationFrame(() => { try { target.focus(); } catch(_){} });
+    }
+  }
+  function hideModal(id){
+    const el = $(id);
+    if(!el) return;
+    el.classList.remove("show");
+    if(!document.querySelector(".modal-mask.show")){
+      document.body.style.overflow = "";
+      if(_lastModalTrigger && typeof _lastModalTrigger.focus === "function"){
+        try { _lastModalTrigger.focus(); } catch(_){}
+        _lastModalTrigger = null;
+      }
+    }
+  }
+  function closeModalOnMask(e){
+    if(e.target.classList.contains("modal-mask")) hideModal(e.target.id);
+  }
+  document.addEventListener("keydown", e => {
+    if(e.key === "Escape"){
+      const open = document.querySelectorAll(".modal-mask.show");
+      if(open.length) hideModal(open[open.length - 1].id);
+    }
+  });
 
   /* ---------- 模块切换（数据驱动） ---------- */
   // 模块元数据：每个模块声明自己的面包屑 / 标题 / 上一步下一步可见性 / 进入时调用哪个 init

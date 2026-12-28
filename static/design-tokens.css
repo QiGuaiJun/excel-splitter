@@ -83,9 +83,24 @@
   --ap-radius-full: 9999px;
 
   /* Elevation */
-  --ap-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.03);
-  --ap-shadow-hover: 0 4px 16px rgba(0, 0, 0, 0.08);
-  --ap-shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.18);
+  --ap-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.035);
+  --ap-shadow-hover: 0 4px 12px rgba(15, 23, 42, 0.06), 0 12px 28px rgba(15, 23, 42, 0.06);
+  --ap-shadow-modal: 0 24px 60px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(15, 23, 42, 0.06);
+
+  /* Obsidian Slate Dual-Tone Sidebar Tokens */
+  --obs-side-top: #0d1321;
+  --obs-side-bottom: #111a2e;
+  --obs-side-border: rgba(255, 255, 255, 0.08);
+  --obs-side-ink: #94a3b8;
+  --obs-side-ink-strong: #f8fafc;
+  --obs-side-muted: #64748b;
+  --obs-side-hover: rgba(255, 255, 255, 0.065);
+  --obs-side-active: rgba(41, 151, 255, 0.16);
+  --obs-side-active-ring: rgba(41, 151, 255, 0.26);
+
+  /* Motion Curves (oil-motion-effect) */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
 
   /* Spacing */
   --ap-spacing-xxs: 4px;
