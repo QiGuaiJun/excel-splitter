@@ -2,6 +2,8 @@
 """字段提取与规范化：图片走 Ollama，表格直接按列读。
 必填=姓名+手机号；手机号必须 11 位且 1 开头，否则标 missing。
 """
+import json
+import os
 import re
 import pandas as pd
 
@@ -20,6 +22,61 @@ COL_ALIASES = {
     "促销员编号": "岗位编码", "岗位编码": "岗位编码",
     "终端编号": "门店编码", "终端编码": "门店编码", "门店编码": "门店编码",
 }
+
+
+# 组织长路径分隔符（钉钉/企微部门路径常见）
+_DEPT_SEPS = ("-", "－", "—", "/", "\\")
+_MARKET_MAP_CACHE = None
+
+
+def _market_map():
+    """市场映射表（configs/市场映射-扩展.json）；只用于把长部门路径解析成标准市场名。"""
+    global _MARKET_MAP_CACHE
+    if _MARKET_MAP_CACHE is None:
+        try:
+            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            with open(os.path.join(root, "configs", "市场映射-扩展.json"), encoding="utf-8") as f:
+                cfg = json.load(f)
+            _MARKET_MAP_CACHE = cfg.get("部门映射", cfg)
+        except Exception:
+            _MARKET_MAP_CACHE = {}
+    return _MARKET_MAP_CACHE
+
+
+def resolve_dept(raw):
+    """部门/组织路径 → 花名册里使用的部门名（2026-12-28 童美凤：湖州销售部促销员组 误判）。
+
+    规则：
+      1) 长路径按分隔符拆段后从右往左找市场映射表能认出的「具体市场」（如 湖州销售部→湖州商务商超）；
+         也支持无分隔符但以某市场别名开头的段（湖州销售部促销员组 → 湖州销售部）。
+      2) 都认不出时退回最后一段（浙江森山生物科技有限公司-事业中心-综合管培生部 → 综合管培生部）。
+    「职能部门」不是有效市场，不参与替换（上海KA 这类保留原文）。
+    """
+    d = str(raw or "").strip()
+    if not d:
+        return ""
+    mm = _market_map()
+    concrete_keys = sorted((k for k, v in mm.items()
+                            if v and v != "职能部门"), key=len, reverse=True)
+    segs = [d]
+    for sep in _DEPT_SEPS:
+        if sep in d:
+            nxt = []
+            for seg in segs:
+                nxt.extend(seg.split(sep))
+            segs = nxt
+    segs = [x.strip() for x in segs if x.strip()]
+    if not segs:
+        return d
+    for seg in reversed(segs):
+        for key in (seg, seg + "部"):
+            if key in mm and mm[key] not in ("", "职能部门"):
+                return mm[key]
+        # 无分隔符但以标准市场别名开头：湖州销售部促销员组 → 湖州销售部
+        for k in concrete_keys:
+            if len(k) >= 4 and seg.startswith(k):
+                return mm[k]
+    return segs[-1]
 
 
 def _clean(v):
@@ -42,12 +99,9 @@ def normalize_record(raw):
     # 手机号：去 +86 国家码与分隔符（+86-17774071577 → 17774071577）
     ph = re.sub(r"^\+?86[\s\-]*", "", out["手机号"])
     out["手机号"] = ph.replace(" ", "").replace("-", "")
-    # 部门：企业/组织长路径取最后一段（浙江森山生物科技有限公司-事业中心-综合管培生部 → 综合管培生部）
-    d = out["部门"]
-    for sep in ("-", "－", "—", "/", "\\"):
-        if sep in d:
-            d = d.split(sep)[-1].strip()
-    out["部门"] = d
+    # 部门：组织长路径优先解析出标准市场（商务商超领航部-湖州销售部-湖州销售部促销员组
+    # → 湖州商务商超）；认不出市场再取最后一段（…-事业中心-综合管培生部 → 综合管培生部）
+    out["部门"] = resolve_dept(out["部门"])
     missing = []
     if not out["姓名"]:
         missing.append("姓名")

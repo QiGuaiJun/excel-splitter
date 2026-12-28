@@ -27,3 +27,29 @@ def test_normalize_bad_phone():
 def test_normalize_strips_tab_and_space():
     r = normalize_record({"姓名": "  张 三 ", "手机号": " 13800138000\t"})
     assert r["姓名"] == "张三" and r["手机号"] == "13800138000"
+
+
+def test_resolve_dept_market_path_not_truncated_to_team():
+    """钉钉/企微长部门路径要解析到标准市场，不能只取最后一段（童美凤 2026-12-28）。"""
+    from services.quick_extract import resolve_dept
+    assert resolve_dept("商务商超领航部-湖州销售部-湖州销售部促销员组") == "湖州商务商超"
+    assert resolve_dept("湖州销售部促销员组") == "湖州商务商超"
+    # 认不出标准市场的纯部门路径仍取最后一段（既有行为）
+    assert resolve_dept("浙江森山生物科技有限公司-事业中心-综合管培生部") == "综合管培生部"
+    assert resolve_dept("上海市场") == "上海市场"
+    assert resolve_dept("上海KA") == "上海KA"
+    # 全角/斜杠分隔也支持
+    assert resolve_dept("商务商超领航部/湖州销售部/湖州销售部促销员组") == "湖州商务商超"
+
+
+def test_resolve_dept_market_path_not_truncated_to_team():
+    """钉钉/企微长部门路径要解析到标准市场，不能只取最后一段（童美凤 2026-12-28）。"""
+    from services.quick_extract import resolve_dept
+    assert resolve_dept("商务商超领航部-湖州销售部-湖州销售部促销员组") == "湖州商务商超"
+    assert resolve_dept("湖州销售部促销员组") == "湖州商务商超"
+    # 认不出标准市场的纯部门路径仍取最后一段（既有行为）
+    assert resolve_dept("浙江森山生物科技有限公司-事业中心-综合管培生部") == "综合管培生部"
+    assert resolve_dept("上海市场") == "上海市场"
+    assert resolve_dept("上海KA") == "上海KA"
+    # 全角/斜杠分隔也支持
+    assert resolve_dept("商务商超领航部/湖州销售部/湖州销售部促销员组") == "湖州商务商超"

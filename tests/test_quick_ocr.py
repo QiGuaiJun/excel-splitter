@@ -298,3 +298,39 @@ def test_recover_keeps_blank_when_cell_empty(tmp_path):
     _recover_missing_values(img_path, FakeEngine(), lines, boxes, recs)
     assert recs[0]["姓名"] == ""
     assert "姓名" in recs[0]["missing"]
+
+
+TONGM_LINES = [
+    "森宇控股集团有限公司", "企业/组织", "森宇控股集团有限公司", "美凤", "姓名", "童美凤",
+    "部门", "商务商超领航部-湖州销售部-", "湖州销售部促销员组", "童美凤", "职位", "健康顾问",
+    "手机号", "+86-13819291493", "更多信息", "昵称", "童美凤",
+]
+
+
+def test_employee_archive_market_path_resolves_to_standard_market():
+    """2026-12-28 童美凤：OCR 读全了「商务商超领航部-湖州销售部-湖州销售部促销员组」，
+    不能解析成「湖州销售部促销员组」（归属市场会变职能部门），应落到标准市场 湖州商务商超。"""
+    recs = ocr_lines_to_records(TONGM_LINES)
+    assert len(recs) == 1
+    r = recs[0]
+    assert r["姓名"] == "童美凤" and r["手机号"] == "13819291493"
+    assert r["部门"] == "湖州商务商超"
+    assert r["岗位"] == "健康顾问"
+
+
+TONGM_LINES = [
+    "森宇控股集团有限公司", "企业/组织", "森宇控股集团有限公司", "美凤", "姓名", "童美凤",
+    "部门", "商务商超领航部-湖州销售部-", "湖州销售部促销员组", "童美凤", "职位", "健康顾问",
+    "手机号", "+86-13819291493", "更多信息", "昵称", "童美凤",
+]
+
+
+def test_employee_archive_market_path_resolves_to_standard_market():
+    """2026-12-28 童美凤：OCR 读全了「商务商超领航部-湖州销售部-湖州销售部促销员组」，
+    不能解析成「湖州销售部促销员组」（归属市场会变职能部门），应落到标准市场 湖州商务商超。"""
+    recs = ocr_lines_to_records(TONGM_LINES)
+    assert len(recs) == 1
+    r = recs[0]
+    assert r["姓名"] == "童美凤" and r["手机号"] == "13819291493"
+    assert r["部门"] == "湖州商务商超"
+    assert r["岗位"] == "健康顾问"
