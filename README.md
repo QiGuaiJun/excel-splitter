@@ -3,7 +3,7 @@
 Excel 智能分表 / 脱敏 / 人员治理 / 积分加钱购分析工作台。**数据全程只在本机处理，不上传外网。**
 
 > 本 README 是新人唯一入口。更完整的业务口径见 [`docs/工作逻辑-完整版.md`](docs/工作逻辑-完整版.md)。
-> 认知成本审计与简化方案见 [`docs/认知成本审计报告-20261221.md`](docs/认知成本审计报告-20261221.md)。
+> 最新认知审计与简化方案见 [`docs/认知成本审计与简化方案-20261226.md`](docs/认知成本审计与简化方案-20261226.md)；旧审计已归档到 `docs/archive/`。
 
 ---
 
@@ -45,8 +45,8 @@ curl http://127.0.0.1:18765/api/health
 按 `AGENTS.md`，每次改动提交前必须跑（在**停止服务后**跑，否则单实例检查会报端口占用）：
 
 ```bat
-py -3 -m tools.preflight --tests 534
-py -3 -m tools.preflight --no-instances   # 跳过单实例（端口）检查时
+py -3 tools/preflight.py --strict         # 测试数自动从 pytest --collect-only 读取
+py -3 tools/preflight.py --no-instances   # 跳过单实例（端口）检查时
 py -3 -m pytest tests/ -q
 ```
 
@@ -64,15 +64,17 @@ py -3 -m pytest tests/ -q
 | `data/sources/` | 采集数据镜像与上传暂存 | ❌ 一次性产物 |
 | `uploads/` | 上传文件 | ❌ |
 | `runtime/` | 运行时缓存、日志、onekey 批量产物 | ❌ |
-| `tmp/` | 临时文件与归档区（`tmp/archive/` 632 个历史文件：630 个脚本 + 2 份快照 SQL，**禁止运行**） | ❌ |
+| `tmp/` | 临时文件（运行时备份/调试件）；历史归档已于 2026-12-28 迁到仓库外 `D:\backup\local_archive_20261228\excel-splitter\tmp-archive`，**禁止运行** | ❌ |
 | `models/` | Ollama 模型二进制（`OLLAMA_MODELS` 指向此目录；RapidOCR 缺字段时才调 Qwen3-VL 兜底，本机 Ollama 未运行时可清理以省 ~7.3GB） | ❌ |
-| `tests/` | 回归测试（43 文件 / 534 用例） | — |
+| `tests/` | 回归测试（50 文件 / 577 用例） | — |
 | `tools/preflight.py` | 提交守门脚本（C1~C6） | — |
 | `scripts/govern_person.py` | 唯一生产治理脚本（11 源表合并、人员主档重建） | — |
 | `static/`、`templates/` | 前端资源与页面 | — |
 | `docs/` | 文档（见下方导航） | — |
 
 > 2026-12-21 资产清理：`sql/` 两份一次性 SQL 已移入 `tmp/archive/sql_snapshots/`；`tmp/archive/` 含 4 个 runtime 归档脚本；`prototypes/` 已删；MySQL 旧备份表已清理到仅留最新 1 组（3 张），备份转储在 `tmp/backup_dump/`。
+>
+> 2026-12-28 阶段 0 清理：全库 mysqldump 留档在 `D:\backup\memberworkbench_20261228_140057\`；旧 `_bak_` 表已归档后删除（现只剩最新 1 组 3 张，治理脚本以后自动保留最近 2 次）；`roster_snapshot` 由 234 条 / 465MB 压到 50 条 / 108MB（旧 JSON 归档 `D:\backup\roster_snapshot_archive//`，清理脚本 `scripts/prune_roster_snapshot.py`）；`tmp/archive/`、data-converter `tmp/`、`acceptance` 生成物、`imports.db.bak-*` 已迁至 `D:\backup\local_archive_20261228\`。
 
 **数据真相源速记**：花名册字段以外部 `员工花名册.xlsx` 为准；人员判断以 `cfg_person_decision` 为准（永不重建）；分析结论以 MySQL `dim_person` / `ads_*` 为准。SQLite `*.xlsx.roster.db` 只是快速录入的事务缓冲，最终投影回 xlsx。
 
@@ -91,14 +93,14 @@ py -3 -m pytest tests/ -q
 ### 按需读
 - [`docs/术语与隐式约定速查.md`](docs/术语与隐式约定速查.md) — 缩写黑话（qwkh/jfqjg/ods…）与 Excel 隐式约定的唯一词典，读到不懂的词先查这里
 - `AGENTS.md` — 协作规范（注意 §6 与代码现实有出入）
-- `docs/交付说明-excel-splitter-data-converter-20261212.md` — 历史坑与未闭环项（12-12 快照）
+- [`docs/archive/交付说明-excel-splitter-data-converter-20261212.md`](docs/archive/交付说明-excel-splitter-data-converter-20261212.md) — 历史文档（12-12 快照，仅溯源）
 - `docs/项目规则-花名册治理.md` — 做治理时读
 - `docs/需求基线-积分加钱购.md` — 做分析时读（数字以完整版为准）
 - `DESIGN.md` — 仅做 UI 时读 §Colors/tokens（其余是 Apple 官网摄影分析，与本项目无关）
 
 ### 跳过（已过期 / 跑题）
 - `DEVELOPMENT.md`、`PRODUCT.md`、`docs/数仓表清单.md`
-- `docs/交付说明-未修复问题与合并冲突-20261212.md`
+- `docs/archive/交付说明-未修复问题与合并冲突-20261212.md`、`docs/archive/认知成本审计报告-20261221.md`（历史归档）
 - `docs/superpowers/specs/2026-12-07-quick-entry-design.md`（模型方案已变：现为 RapidOCR 主方案 + Qwen3-VL 兜底）
 
 ---
