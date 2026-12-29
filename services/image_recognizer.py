@@ -39,17 +39,31 @@ def _vision_ready():
         return False
 
 
+def _normalize_raw(r, quick_extract, keep_meta_from=None):
+    """normalize_record 会丢扩展字段；这里把 OCR 行 / 映射缺失提醒保留下来。"""
+    src = keep_meta_from if keep_meta_from is not None else (r or {})
+    out = quick_extract.normalize_record(r)
+    if src.get("_ocr_lines"):
+        out["_ocr_lines"] = src["_ocr_lines"]
+    misses = src.get("_mapping_missing")
+    if misses is None:
+        misses = quick_extract.market_mapping_missing(out)
+    if misses:
+        out["_mapping_missing"] = list(misses)
+    return out
+
+
 def recognize(path, allow_fallback=True):
     """识别一张图片，返回 (records, engine)。
 
-    records: 规范化后的记录列表（每条含 missing）。
+    records: 规范化后的记录列表（每条含 missing；市场不在映射表时带 _mapping_missing）。
     engine:  ENGINE_OCR 或 ENGINE_VISION（实际采用结果的引擎）。
     """
     from services import quick_ocr, quick_extract
 
-    # 1) 主方案：rapidocr
+    # 1) 主方案：rapidocr（市场缺失的 OCR 复核已在 quick_ocr 内完成）
     raw = quick_ocr.recognize_image(path)
-    recs = [quick_extract.normalize_record(r) for r in raw]
+    recs = [_normalize_raw(r, quick_extract) for r in raw]
     if recs and all(_is_complete(r) for r in recs):
         return recs, ENGINE_OCR
 
@@ -59,7 +73,7 @@ def recognize(path, allow_fallback=True):
     try:
         from services import ollama_client as oc
         vraw = oc.recognize_image(path)
-        vrecs = [quick_extract.normalize_record(x) for x in vraw]
+        vrecs = [_normalize_raw(x, quick_extract) for x in vraw]
         # 视觉结果更完整（至少有一条且全部含必填字段）才采用；否则保留 OCR 结果
         if vrecs and all(_is_complete(r) for r in vrecs):
             return vrecs, ENGINE_VISION

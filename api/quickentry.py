@@ -25,7 +25,11 @@ def build_preview(recs, idx):
     from services.auto_ingest import _fill_dept_from_market
     out = []
     for r in recs:
-        rr = _fill_dept_from_market(r or {})
+        rr = dict(_fill_dept_from_market(r or {}))
+        misses = rr.get("_mapping_missing")
+        if misses is None:
+            misses = quick_extract.market_mapping_missing(rr)
+        rr["_mapping_missing"] = list(misses or [])
         out.append({"rec": rr, **quick_match.match_record(rr, idx)})
     return out
 
@@ -164,6 +168,21 @@ def confirm():
             msg = "请先补全姓名/手机号：" + "；".join(missing)
             return jsonify({"ok": False, "msg": msg, "data": {"error": msg}}), 400
         preview = build_preview(norm, idx)
+
+        # 市场映射缺失：重识别复核已做；仍查不到就拦截并提醒补映射，绝不静默归到「职能部门」
+        miss_maps = []
+        for i, p in enumerate(preview):
+            mm = p["rec"].get("_mapping_missing") or []
+            if mm:
+                miss_maps.append({"index": i, "name": p["rec"].get("姓名", ""),
+                                  "values": list(mm)})
+        if miss_maps:
+            lines = ["第%d条 %s：%s" % (x["index"] + 1, x["name"] or "未命名",
+                                       "、".join(x["values"])) for x in miss_maps]
+            msg = ("市场映射表缺少：%s —— 已复核 OCR 不是识别错误，请先在 "
+                   "configs/市场映射-扩展.json 补充该市场后再录入" % " / ".join(lines))
+            return jsonify({"ok": False, "need_mapping": True, "msg": msg,
+                            "data": {"missing_mappings": miss_maps, "error": msg}}), 422
 
         conflicts = []
         for i, p in enumerate(preview):

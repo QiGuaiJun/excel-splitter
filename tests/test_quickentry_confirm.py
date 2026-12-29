@@ -86,3 +86,15 @@ def test_name_or_code_conflict_requires_force(client, env):
     j2 = client.post("/api/quickentry/confirm", json=payload).get_json()
     assert j2["ok"] is True and len(env["apply"]) == 1
     assert env["apply"][0][0]["new"]["员工姓名"] == "李四"
+
+
+def test_unknown_market_blocks_confirm_and_asks_for_mapping(client, env):
+    """市场不在映射表 → 不写库，返回 need_mapping 提醒补充映射。"""
+    payload = {"records": [{"姓名": "张三", "手机号": "13800138000",
+                            "部门": "", "市场": "火星销售部"}]}
+    r = client.post("/api/quickentry/confirm", json=payload)
+    assert r.status_code == 422
+    j = r.get_json()
+    assert j["ok"] is False and j["need_mapping"] is True
+    assert "火星销售部" in j["msg"]
+    assert not env["apply"] and not env["govern"]

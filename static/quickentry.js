@@ -26,7 +26,8 @@
           " ｜ 待录入 " + (a.pending_count||0) + " 张 ｜ 已完成 " + (a.done_count||0) + " 张";
         const items = (a.pending_files||[]).filter(function(f){ return f.status; });
         if(items.length){
-          const label = {conflict:"待人工核对", failed:"失败待重试", written:"已写库待治理重试", planning:"处理中"};
+          const label = {conflict:"待人工核对", failed:"失败待重试", written:"已写库待治理重试",
+                         planning:"处理中", mapping_missing:"市场映射缺失（待补充映射）"};
           html += "<div class=\"qe-auto-list\">" + items.map(function(f){
             return "· " + esc(f.file) + "：" + esc(label[f.status] || f.status) +
               (f.error ? "（" + esc(f.error) + "）" : "");
@@ -59,7 +60,11 @@
       if(!res.ok){ el("qeResult").innerHTML = "❌ " + esc(res.msg||"识别失败"); return; }
       preview = res.data||[];
       lastEngine = res.engine||"";
-      el("qeResult").textContent = "识别到 " + preview.length + " 条（引擎：" + (lastEngine||"—") + "），请核对后确认（下方新识别字段可改，确认时按修改后的值重新匹配）。";
+      const mapWarn = preview.filter(function(p){
+        return p.rec && p.rec._mapping_missing && p.rec._mapping_missing.length;
+      });
+      el("qeResult").textContent = "识别到 " + preview.length + " 条（引擎：" + (lastEngine||"—") + "），请核对后确认（下方新识别字段可改，确认时按修改后的值重新匹配）。" +
+        (mapWarn.length ? " ⚠ 有市场不在映射表，请核对识别结果或补充市场映射。" : "");
       renderTable();
     }catch(e){ el("qeResult").textContent = "识别失败：" + e.message; }
   }
@@ -88,7 +93,9 @@
       }).join("；") || "—";
       const matchInfo = p.person_id ? ("匹配到花名册行 #"+p.person_id) : "未匹配到花名册（将新增）";
       const missInfo = (p.missing&&p.missing.length) ? (" ｜ ⚠ 缺少："+p.missing.join("、")) : "";
-      const detail = matchInfo + " ｜ " + changes + missInfo;
+      const mapMiss = (r._mapping_missing && r._mapping_missing.length)
+        ? (" ｜ ⚠ 市场映射表缺少：" + r._mapping_missing.join("、") + "（请补充映射）") : "";
+      const detail = matchInfo + " ｜ " + changes + missInfo + mapMiss;
       // 行1：原始记录（只读）
       const origCells = REC_FIELDS.map(function(f){
         var v = hasOld ? oldVal(old,f) : "";

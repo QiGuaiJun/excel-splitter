@@ -7,7 +7,8 @@
 import re
 import json
 
-from services.quick_extract import FIELDS, PHONE_RE, normalize_record
+from services.quick_extract import (FIELDS, PHONE_RE, normalize_record,
+                                    market_mapping_missing, match_market)
 from api.paths_config import MARKET_EXT_CONFIG_PATH
 
 # OA 表单标签 → 字段（标签独立一行、值在下一行）
@@ -219,6 +220,9 @@ def lines_to_pairs(lines):
                 # 它不是部门路径的一部分，吞进去会把部门写成「综合管培生部嵇彦」。
                 if nxt == pairs.get("姓名"):
                     break
+                # 头像/昵称的脱敏手机号 185******83 不是部门路径的一部分（2026-12-29 韩慧仁）
+                if "*" in nxt or re.fullmatch(r"[\d*]{5,}", nxt):
+                    break
                 if not (_has_sep(parts[-1]) or _has_sep(nxt)):
                     break
                 parts.append(nxt)
@@ -384,6 +388,84 @@ def _recover_missing_values(path, engine, lines, boxes, recs):
             r.update(fixed)
 
 
+
+# ---------------------------------------------------------------------------
+# 市场缺失：先定点复读 OCR 复核，再决定是否提醒补映射（2026-12-29 用户要求）
+# ---------------------------------------------------------------------------
+_RECHECK_LABELS = {
+    "市场": ("所在市场", "归属市场", "市场", "市场部"),
+    "部门": ("部门", "所在部门"),
+}
+
+
+def _recheck_crop_text(img, engine, box, multiline=False):
+    """对识别出但映射表查不到的字段，裁出标签右侧区域放大复读一次。"""
+    from PIL import Image
+    xs = [p[0] for p in box]
+    ys = [p[1] for p in box]
+    if not xs or not ys:
+        return ""
+    x0 = int(max(xs)) + _VALUE_GAP
+    h = max(ys) - min(ys)
+    pad = int(h * (1.6 if multiline else 0.6)) + _VALUE_PAD_Y
+    y0 = max(0, int(min(ys)) - pad)
+    y1 = min(img.height, int(max(ys)) + pad)
+    if x0 >= img.width or y1 <= y0:
+        return ""
+    crop = img.crop((x0, y0, img.width, y1))
+    crop = crop.resize((crop.width * 3, crop.height * 3), Image.LANCZOS)
+    try:
+        out = engine(crop)
+    except Exception:
+        return ""
+    texts = [it[1].strip() for it in (out[0] or []) if len(it) >= 2 and (it[1] or "").strip()]
+    if not texts:
+        return ""
+    return "".join(texts) if multiline else " ".join(texts)
+
+
+def _recheck_unmapped_markets(path, engine, lines, boxes, recs):
+    """识别到的市场/部门不在映射表时：复读该区域；仍查不到则挂 _mapping_missing 提醒。"""
+    if not recs:
+        return
+    label_idx = {}
+    for i, ln in enumerate(lines or []):
+        key = (ln or "").strip()
+        for field, labels in _RECHECK_LABELS.items():
+            if key in labels and field not in label_idx:
+                label_idx[field] = i
+    img = None
+    try:
+        from PIL import Image
+        if lines and boxes and len(lines) == len(boxes) and label_idx:
+            img = Image.open(path)
+            img.load()
+    except Exception:
+        img = None
+    for r in recs:
+        if not market_mapping_missing(r):
+            r["_mapping_missing"] = []
+            continue
+        if img is not None:
+            for field in ("市场", "部门"):
+                val = str(r.get(field) or "").strip()
+                if not val or val not in market_mapping_missing(r):
+                    continue
+                i = label_idx.get(field)
+                if i is None:
+                    continue
+                cand = _recheck_crop_text(img, engine, boxes[i], multiline=(field == "部门"))
+                if not cand:
+                    continue
+                trial = dict(r)
+                trial[field] = cand
+                fixed = normalize_record(trial)
+                if not market_mapping_missing(fixed):
+                    for k in FIELDS:
+                        r[k] = fixed.get(k, "")
+                    r["missing"] = fixed.get("missing", [])
+        r["_mapping_missing"] = market_mapping_missing(r)
+
 def recognize_image(path):
     """完整回退链路：rapidocr 读图 → 文字行 → 记录。
     延迟 import，未安装时给出明确提示（不崩在 import 阶段）。
@@ -400,6 +482,7 @@ def recognize_image(path):
     boxes = [item[0] for item in rows if len(item) >= 2]
     recs = ocr_lines_to_records(lines)
     _recover_missing_values(path, engine, lines, boxes, recs)
+    _recheck_unmapped_markets(path, engine, lines, boxes, recs)
     for r in recs:
         r["_ocr_lines"] = lines       # 原样带上，界面「全部原始信息」展示
     return recs

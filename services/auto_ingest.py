@@ -24,7 +24,7 @@ import time
 sys.stdout.reconfigure(encoding="utf-8")
 
 from api.paths_config import MARKET_EXT_CONFIG_PATH
-from services import srcpaths
+from services import quick_extract, srcpaths
 
 PY = sys.executable
 IMG_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
@@ -175,6 +175,15 @@ def _log(pending, msg):
 def _fingerprint(path):
     st = os.stat(path)
     return "%d_%d" % (st.st_size, int(st.st_mtime))
+
+
+def _mapping_sig():
+    """市场映射表指纹：mapping_missing 文件只有映射表变了才会自动重试。"""
+    try:
+        st = os.stat(MARKET_EXT_CONFIG_PATH)
+        return "%d_%d" % (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return ""
 
 
 def load_ingest_state(pending):
@@ -414,12 +423,34 @@ def _plan_one_file(fn, state, source, pending, result, audit_records, roster_idx
             result["skipped"] += 1
             return None
         _log(pending, "冲突文件主档已变更，重新处理: %s" % fn)
+    # 缺市场映射暂缓：映射表没更新就跳过；用户补完映射后自动重试（无需改图）
+    if prev.get("status") == "mapping_missing" and prev.get("fp") == fp:
+        if prev.get("mapping_sig") == _mapping_sig():
+            result["skipped"] += 1
+            return None
+        _log(pending, "市场映射表已更新，重新处理: %s" % fn)
     rec, err, engine = _recognize(os.path.join(pending, fn))
     if err:
         _log(pending, "识别失败 %s: %s" % (fn, err))
         _mark_failed(state, fn, fp, err)
         audit_records.append({"name": "", "phone": "", "action": "",
                               "result": "失败", "fail_reason": "识别失败: " + err,
+                              "voucher": fn, "engine": engine})
+        result["failed"] += 1
+        return None
+    # 识别出的市场/部门不在映射表：OCR 复核已在 quick_ocr 内做过；仍查不到 → 暂缓并提醒补映射
+    misses = rec.get("_mapping_missing") or quick_extract.market_mapping_missing(rec)
+    if misses:
+        msg = ("市场映射表缺少：%s（已复核 OCR，不是识别错误；请在 configs/市场映射-扩展.json "
+               "补充该市场，保存后会自动重试）") % "、".join(misses)
+        _log(pending, "缺市场映射 %s: %s" % (fn, msg))
+        state[fn] = {"status": "mapping_missing", "fp": fp, "error": msg,
+                     "mapping_missing": misses, "mapping_sig": _mapping_sig(),
+                     "label": (rec.get("姓名") or "").strip(),
+                     "time": datetime.datetime.now().isoformat()}
+        audit_records.append({"name": (rec.get("姓名") or "").strip(),
+                              "phone": (rec.get("手机号") or "").strip(),
+                              "action": "", "result": "失败", "fail_reason": msg,
                               "voucher": fn, "engine": engine})
         result["failed"] += 1
         return None

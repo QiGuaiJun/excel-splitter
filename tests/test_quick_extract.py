@@ -51,9 +51,27 @@ def test_resolve_dept_keeps_leaf_department_not_parent_center():
     assert resolve_dept("商务商超领航部-湖州销售部-促销员组") == "湖州商务商超"
 
 
-def test_resolve_dept_keeps_leaf_department_not_parent_center():
-    """营运中心-健康事业部-浙南森山国草处 → 取叶子部门 浙南森山国草处，
-    不能被父级「营运中心」在映射表里命中而顶掉（2026-12-28 杨亚炳回归）。"""
-    from services.quick_extract import resolve_dept
-    assert resolve_dept("营运中心-健康事业部-浙南森山国草处") == "浙南森山国草处"
-    assert resolve_dept("商务商超领航部-湖州销售部-促销员组") == "湖州商务商超"
+def test_market_mapping_missing_detects_unknown_sales_market_only():
+    """识别到映射表里没有的市场要报缺映射；内勤部门（综合管培生部）不报。"""
+    from services.quick_extract import market_mapping_missing
+    r = {"市场": "火星销售部", "部门": ""}
+    assert market_mapping_missing(r) == ["火星销售部"]
+    r2 = {"市场": "", "部门": "新星销售部"}
+    assert market_mapping_missing(r2) == ["新星销售部"]
+    assert market_mapping_missing({"市场": "", "部门": "综合管培生部"}) == []
+    assert market_mapping_missing({"市场": "", "部门": "湖州商务商超"}) == []
+
+
+def test_mapping_cache_hot_reloads_after_file_changed(tmp_path, monkeypatch):
+    """用户补完映射表保存后，不重启服务也能立即识别新市场（缓存按 mtime/size 失效）。"""
+    import json
+    from services import quick_extract
+    cfg = tmp_path / "市场映射-扩展.json"
+    cfg.write_text(json.dumps({"部门映射": {"上海市场": "上海市场"}}, ensure_ascii=False),
+                   encoding="utf-8")
+    monkeypatch.setattr(quick_extract, "_market_map_path", lambda: str(cfg))
+    quick_extract._MARKET_MAP_CACHE = (None, None)
+    assert quick_extract.match_market("火星销售部") == ""
+    cfg.write_text(json.dumps({"部门映射": {"上海市场": "上海市场", "火星销售部": "火星市场"}},
+                              ensure_ascii=False), encoding="utf-8")
+    assert quick_extract.match_market("火星销售部") == "火星市场"

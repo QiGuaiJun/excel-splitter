@@ -23,44 +23,52 @@ COL_ALIASES = {
     "终端编号": "门店编码", "终端编码": "门店编码", "门店编码": "门店编码",
 }
 
-
 # 组织长路径分隔符（钉钉/企微部门路径常见）
 _DEPT_SEPS = ("-", "－", "—", "/", "\\")
-_MARKET_MAP_CACHE = None
+# 头像/昵称里的脱敏手机号（185******83）偶尔被 OCR 拼进部门/市场
+_MASK_PHONE_RE = re.compile(r"\d{2,4}\*{2,}\d{2,4}")
+# 部门名带这些词才被当作「市场/销售部门」：映射表里查不到时需要提醒补映射。
+# 综合管培部、营运中心、生产中心等内勤部门不在映射表里是正常的，不提醒。
+_MARKET_HINT_RE = re.compile(
+    r"销售部|商超|OTC|市场部|营销部|商务部|省区|大区|特渠|KA|营业部|电商|渠道|区域")
+_MARKET_MAP_CACHE = (None, None)
+
+
+def _market_map_path():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(root, "configs", "市场映射-扩展.json")
 
 
 def _market_map():
-    """市场映射表（configs/市场映射-扩展.json）；只用于把长部门路径解析成标准市场名。"""
-    global _MARKET_MAP_CACHE
-    if _MARKET_MAP_CACHE is None:
-        try:
-            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            with open(os.path.join(root, "configs", "市场映射-扩展.json"), encoding="utf-8") as f:
-                cfg = json.load(f)
-            _MARKET_MAP_CACHE = cfg.get("部门映射", cfg)
-        except Exception:
-            _MARKET_MAP_CACHE = {}
-    return _MARKET_MAP_CACHE
+    """市场映射表（configs/市场映射-扩展.json）。
 
-
-def resolve_dept(raw):
-    """部门/组织路径 → 花名册里使用的部门名（2026-12-28 童美凤：湖州销售部促销员组 误判）。
-
-    规则：
-      1) 先看路径最后一段（真正的叶子部门）：精确命中市场映射，或该段以标准市场别名开头
-         （湖州销售部促销员组 → 湖州销售部 → 湖州商务商超）。
-      2) 最后一段只是「…组/团队」这类泛称时，再往左找一段市场别名
-         （商务商超领航部-湖州销售部-促销员组 → 湖州销售部 → 湖州商务商超）。
-      3) 都认不出时保留最后一段（营运中心-健康事业部-浙南森山国草处 → 浙南森山国草处；
-         …-事业中心-综合管培生部 → 综合管培生部）。
-    「职能部门」不是有效市场，不参与替换（上海KA 这类保留原文）。
+    按 mtime+size 缓存：用户补完映射表无需重启工作台即可生效（2026-12-29 要求），
+    同时 missing_mapping 文件在主档重试时也能立即识别新映射。
     """
-    d = str(raw or "").strip()
-    if not d:
-        return ""
-    mm = _market_map()
-    concrete_keys = sorted((k for k, v in mm.items()
-                            if v and v != "职能部门"), key=len, reverse=True)
+    global _MARKET_MAP_CACHE
+    path = _market_map_path()
+    try:
+        st = os.stat(path)
+        sig = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return {}
+    if _MARKET_MAP_CACHE[0] == sig and _MARKET_MAP_CACHE[1] is not None:
+        return _MARKET_MAP_CACHE[1]
+    try:
+        with open(path, encoding="utf-8") as f:
+            cfg = json.load(f)
+        data = cfg.get("部门映射", cfg)
+    except Exception:
+        data = {}
+    _MARKET_MAP_CACHE = (sig, data)
+    return data
+
+
+def _strip_mask(text):
+    return _MASK_PHONE_RE.sub("", str(text or "")).strip()
+
+
+def _split_segs(d):
     segs = [d]
     for sep in _DEPT_SEPS:
         if sep in d:
@@ -68,30 +76,82 @@ def resolve_dept(raw):
             for seg in segs:
                 nxt.extend(seg.split(sep))
             segs = nxt
-    segs = [x.strip() for x in segs if x.strip()]
-    if not segs:
-        return d
+    return [x.strip() for x in segs if x.strip()]
 
-    def _match(seg):
-        for key in (seg, seg + "部"):
-            if key in mm and mm[key] not in ("", "职能部门"):
-                return mm[key]
-        for k in concrete_keys:
-            if len(k) >= 4 and seg.startswith(k):
-                return mm[k]
+
+def _match_seg(seg, mm, concrete_keys):
+    for key in (seg, seg + "部"):
+        if key in mm and mm[key] not in ("", "职能部门"):
+            return mm[key]
+    for k in concrete_keys:
+        if len(k) >= 4 and seg.startswith(k):
+            return mm[k]
+    return ""
+
+
+def match_market(raw):
+    """把市场/部门路径解析成映射表里的具体市场；解析不到返回 ""（不编造）。"""
+    d = _strip_mask(raw)
+    if not d:
         return ""
-
+    mm = _market_map()
+    concrete_keys = sorted((k for k, v in mm.items()
+                            if v and v != "职能部门"), key=len, reverse=True)
+    segs = _split_segs(d)
+    if not segs:
+        return ""
     leaf = segs[-1]
-    hit = _match(leaf)
+    hit = _match_seg(leaf, mm, concrete_keys)
     if hit:
         return hit
-    # 叶子是泛称小组/团队时，向左找市场段（不能把父级职能部门/中心当叶子，见 杨亚炳 案例）
     if len(segs) > 1 and (leaf.endswith("组") or leaf.endswith("团队") or leaf.endswith("促销员")):
         for seg in reversed(segs[:-1]):
-            hit = _match(seg)
+            hit = _match_seg(seg, mm, concrete_keys)
             if hit:
                 return hit
-    return leaf
+    return ""
+
+
+def resolve_dept(raw):
+    """部门/组织路径 → 花名册里使用的部门名。
+
+      1) 先看最后一段：命中市场映射（精确或市场别名开头，湖州销售部促销员组→湖州商务商超）；
+      2) 最后一段是泛称「…组/团队」时向左找市场段；
+      3) 都认不出时保留最后一段（营运中心-健康事业部-浙南森山国草处 → 浙南森山国草处）。
+    「职能部门」不是有效市场，不参与替换。
+    """
+    d = _strip_mask(raw)
+    if not d:
+        return ""
+    hit = match_market(d)
+    if hit:
+        return hit
+    segs = _split_segs(d)
+    return segs[-1] if segs else d
+
+
+def market_mapping_missing(rec):
+    """识别结果里「看起来是市场、但映射表里查不到」的值列表。
+
+    - 显式「市场」字段非空且解析不到具体市场 → 缺映射；
+    - 「部门」叶子名带销售/市场关键词但解析不到 → 缺映射；
+    - 综合管培生部、营运中心等内勤部门不提醒（不在市场映射表属正常）。
+    """
+    out = []
+    market = _strip_mask((rec or {}).get("市场"))
+    if market and not match_market(market):
+        out.append(market)
+    dept = _strip_mask((rec or {}).get("部门"))
+    if dept and not match_market(dept):
+        segs = _split_segs(dept)
+        leaf = segs[-1] if segs else dept
+        if _MARKET_HINT_RE.search(leaf):
+            out.append(leaf)
+    dedup = []
+    for x in out:
+        if x not in dedup:
+            dedup.append(x)
+    return dedup
 
 
 def _clean(v):
@@ -114,9 +174,9 @@ def normalize_record(raw):
     # 手机号：去 +86 国家码与分隔符（+86-17774071577 → 17774071577）
     ph = re.sub(r"^\+?86[\s\-]*", "", out["手机号"])
     out["手机号"] = ph.replace(" ", "").replace("-", "")
-    # 部门：组织长路径优先解析出标准市场（商务商超领航部-湖州销售部-湖州销售部促销员组
-    # → 湖州商务商超）；认不出市场再取最后一段（…-事业中心-综合管培生部 → 综合管培生部）
+    # 部门：去掉误拼进来的脱敏手机号，再按市场映射表解析长路径
     out["部门"] = resolve_dept(out["部门"])
+    out["市场"] = _strip_mask(out["市场"])
     missing = []
     if not out["姓名"]:
         missing.append("姓名")

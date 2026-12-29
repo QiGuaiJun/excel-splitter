@@ -208,14 +208,31 @@ def test_auto_tick_worker_updates_state(monkeypatch):
         ai.STATE.update(old)
 
 
-def test_auto_tick_worker_updates_state(monkeypatch):
-    """独立工作线程执行一轮 tick 后要刷新 STATE，供 /api/quickentry/auto-status 展示。"""
-    old = dict(ai.STATE)
-    try:
-        monkeypatch.setattr(ai, "auto_ingest_tick",
-                            lambda: {"moved": 2, "failed": 1, "scanned": 3})
-        ai._auto_tick_worker()
-        assert ai.STATE["last_result"]["moved"] == 2
-        assert ai.STATE["last_tick"]
-    finally:
-        ai.STATE.update(old)
+def test_tick_missing_market_mapping_paused_and_retried_after_mapping_update(
+        tmp_path, monkeypatch, stubs):
+    """市场映射缺失：识别→暂缓不写库，state 记 mapping_missing；映射表更新后自动重试。"""
+    pending, done, source = _setup(tmp_path, monkeypatch)
+    _img(pending)
+    rec = {"姓名": "韩慧仁", "手机号": "18544179183", "missing": [],
+           "部门": "综合管培生部", "市场": "火星销售部", "岗位": "综合管培生",
+           "在职状态": "", "岗位编码": "", "门店编码": "", "_mapping_missing": ["火星销售部"]}
+    monkeypatch.setattr(ai, "_recognize", lambda p: (rec, None, "RapidOCR"))
+
+    r = ai.auto_ingest_tick()
+    assert r["failed"] == 1 and r["written"] == 0 and r["moved"] == 0
+    assert not stubs["write"] and not stubs["govern"]
+    st = ai.load_ingest_state(str(pending))
+    assert st["a.png"]["status"] == "mapping_missing"
+    assert "火星销售部" in st["a.png"]["error"]
+    assert st["a.png"]["mapping_sig"]
+
+    # 映射表没变 → 跳过；把 state 的 mapping_sig 改成旧值模拟映射表已更新 → 重新识别并入库
+    r2 = ai.auto_ingest_tick()
+    assert r2["skipped"] == 1 and r2["failed"] == 0
+    st["a.png"]["mapping_sig"] = "old-sig"
+    (pending / ".auto_ingest_state.json").write_text(json.dumps(st, ensure_ascii=False),
+                                                     encoding="utf-8")
+    rec2 = dict(rec); rec2["_mapping_missing"] = []; rec2["市场"] = ""
+    monkeypatch.setattr(ai, "_recognize", lambda p: (rec2, None, "RapidOCR"))
+    r3 = ai.auto_ingest_tick()
+    assert r3["written"] == 1 and r3["moved"] == 1
