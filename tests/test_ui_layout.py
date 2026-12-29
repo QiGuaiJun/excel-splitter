@@ -361,3 +361,10 @@ def test_quickentry_inputs_are_all_editable():
     """人工核对必须能改任意识别字段（2026-12-28 前只有 MISSING 可编辑，其余被锁只读）。"""
     js = _read(BASE_DIR / "static" / "quickentry.js")
     assert "readonly" not in js, "新识别字段输入框不能再加 readonly"
+
+
+def test_analysis_task_enabled_badge_never_wraps():
+    """任务卡右上角「已启用/未启用」标签不能折成两行（2026-12-29 截图反馈）。"""
+    css = _read(BASE_DIR / "static" / "analysis.css")
+    seg = css.split(".an-task-tag{", 1)[1].split("}", 1)[0]
+    assert "white-space:nowrap" in seg and "flex:none" in seg

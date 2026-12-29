@@ -66,7 +66,7 @@ py -3 -m pytest tests/ -q
 | `runtime/` | 运行时缓存、日志、onekey 批量产物 | ❌ |
 | `tmp/` | 临时文件（运行时备份/调试件）；历史归档已于 2026-12-28 迁到仓库外 `D:\backup\local_archive_20261228\excel-splitter\tmp-archive`，**禁止运行** | ❌ |
 | `models/` | Ollama 模型二进制（`OLLAMA_MODELS` 指向此目录；RapidOCR 缺字段时才调 Qwen3-VL 兜底，本机 Ollama 未运行时可清理以省 ~7.3GB） | ❌ |
-| `tests/` | 回归测试（51 文件 / 605 用例） | — |
+| `tests/` | 回归测试（51 文件 / 606 用例） | — |
 | `tools/preflight.py` | 提交守门脚本（C1~C6） | — |
 | `scripts/govern_person.py` | 唯一生产治理脚本（11 源表合并、人员主档重建） | — |
 | `static/`、`templates/` | 前端资源与页面 | — |
