@@ -13,6 +13,7 @@ import datetime
 import json
 import os
 import sqlite3
+import time
 
 from services.fast_excel import HAS_XLSXWRITER, _cell_to_str, open_calamine, read_rows_fast
 
@@ -235,7 +236,16 @@ def flush_buffer_to_excel(source_path: str) -> bool:
                 ws.append(r)
             wb.save(tmp_path)
 
-        os.replace(tmp_path, source_path)
+        # Windows 上新建的 xlsx 会被杀软/索引器短暂占用，os.replace 偶发 WinError 5；
+        # 退避重试几次（2026-12-28 实测确认写入偶发拒绝访问后重试即成功）。
+        for attempt in range(6):
+            try:
+                os.replace(tmp_path, source_path)
+                break
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.3 * (attempt + 1))
     except Exception:
         try:
             if os.path.exists(tmp_path):
